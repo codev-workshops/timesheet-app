@@ -8,6 +8,7 @@ const API_URL = process.env.E2E_API_URL ?? 'http://localhost:3001';
  *
  * Expects the backend on :3001 and the frontend (Vite dev server) on :5173.
  * If they are not already running, Playwright starts them via `webServer`.
+ * Install their dependencies first (`npm ci` in backend/ and frontend/).
  * Note: the backend uses an in-memory SQLite DB and a global rate limit of
  * 100 requests / 15 min, so restart it if you run the suite many times in a row.
  */

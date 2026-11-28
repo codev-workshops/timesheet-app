@@ -90,7 +90,11 @@ test.describe('Work entries', () => {
     });
 
     await test.step('deletion persists after reload', async () => {
+      const entriesResponse = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/api/work-entries' && response.request().method() === 'GET',
+      );
       await page.reload();
+      expect((await entriesResponse).ok()).toBe(true);
       await expect(page.getByRole('heading', { name: 'Work Entries', level: 4 })).toBeVisible();
       await expect(page.getByText('No work entries found.')).toBeVisible();
       await expect(page.getByText(updatedDescription)).toBeHidden();

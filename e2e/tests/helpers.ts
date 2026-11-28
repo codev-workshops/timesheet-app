@@ -1,7 +1,5 @@
 import { expect, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 
-const API_URL = process.env.E2E_API_URL ?? 'http://localhost:3001';
-
 /** Unique suffix so every test run creates its own, non-colliding data. */
 export function uniqueId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -18,13 +16,14 @@ export function todayIso(): string {
 /**
  * Seed a client for the given user straight through the API.
  * Work entries require a client, but creating one is not part of the flow under test.
+ * Goes through the frontend's `/api` proxy (the `baseURL`) so it hits the same backend as the browser.
  */
 export async function createClientViaApi(
   request: APIRequestContext,
   email: string,
   name: string,
 ): Promise<void> {
-  const response = await request.post(`${API_URL}/api/clients`, {
+  const response = await request.post('/api/clients', {
     headers: { 'x-user-email': email },
     data: { name },
   });
