@@ -1,7 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:5173';
-const API_URL = process.env.E2E_API_URL ?? 'http://localhost:3001';
 
 /**
  * E2E tests for timesheet-app.
@@ -38,7 +37,7 @@ export default defineConfig({
     {
       command: 'npm run dev',
       cwd: '../backend',
-      url: `${API_URL}/health`,
+      url: 'http://localhost:3001/health',
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
     },
