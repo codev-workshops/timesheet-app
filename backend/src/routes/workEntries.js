@@ -108,12 +108,19 @@ router.post('/', (req, res, next) => {
 
         // Create work entry
         db.run(
-          'INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES (?, ?, ?, ?, ?)',
-          [clientId, req.userEmail, hours, description || null, date],
+          `INSERT INTO work_entries (client_id, user_email, hours, description, date)
+           SELECT ?, ?, ?, ?, ?
+           FROM clients
+           WHERE id = ? AND archived_at IS NULL`,
+          [clientId, req.userEmail, hours, description || null, date, clientId],
           function(err) {
             if (err) {
               console.error('Database error:', err);
               return res.status(500).json({ error: 'Failed to create work entry' });
+            }
+
+            if (this.changes === 0) {
+              return res.status(400).json({ error: 'Client is archived' });
             }
 
             // Return the created work entry with client name
@@ -229,12 +236,22 @@ router.put('/:id', (req, res, next) => {
           updates.push('updated_at = CURRENT_TIMESTAMP');
           values.push(workEntryId, req.userEmail);
 
-          const query = `UPDATE work_entries SET ${updates.join(', ')} WHERE id = ? AND user_email = ?`;
+          let query = `UPDATE work_entries SET ${updates.join(', ')} WHERE id = ? AND user_email = ?`;
+          if (value.clientId !== undefined) {
+            query += ` AND (? = work_entries.client_id OR EXISTS (
+              SELECT 1 FROM clients WHERE clients.id = ? AND clients.archived_at IS NULL
+            ))`;
+            values.push(value.clientId, value.clientId);
+          }
 
           db.run(query, values, function(err) {
             if (err) {
               console.error('Database error:', err);
               return res.status(500).json({ error: 'Failed to update work entry' });
+            }
+
+            if (value.clientId !== undefined && this.changes === 0) {
+              return res.status(400).json({ error: 'Client is archived' });
             }
 
             // Return updated work entry with client name

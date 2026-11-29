@@ -158,7 +158,7 @@ describe('Project Routes', () => {
       expect(response.body).toEqual({ message: 'Project created successfully', project });
       expect(mockDb.get.mock.calls[0][1]).toEqual([3]);
       expect(mockDb.run.mock.calls[0][1]).toEqual([
-        'Website Redesign', 'New marketing site', 3, '2024-02-01', 'active', 'test@example.com'
+        'Website Redesign', 'New marketing site', 3, '2024-02-01', 'active', 'test@example.com', 3
       ]);
     });
 
@@ -176,7 +176,7 @@ describe('Project Routes', () => {
 
       expect(response.status).toBe(201);
       expect(mockDb.run.mock.calls[0][1]).toEqual([
-        'Minimal', null, 3, '2024-02-01', 'active', 'test@example.com'
+        'Minimal', null, 3, '2024-02-01', 'active', 'test@example.com', 3
       ]);
     });
 
@@ -214,6 +214,18 @@ describe('Project Routes', () => {
       expect(response.status).toBe(400);
       expect(response.body).toEqual({ error: 'Client is archived' });
       expect(mockDb.run).not.toHaveBeenCalled();
+    });
+
+    test('rejects the insert when the client is archived before the write', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => callback(null, { id: 3 }));
+      mockDb.run.mockImplementation((query, params, callback) => {
+        callback.call({ changes: 0, lastID: 1 }, null);
+      });
+
+      const response = await request(app).post('/api/projects').send(validBody);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: 'Client is archived' });
     });
 
     test.each([
@@ -297,7 +309,7 @@ describe('Project Routes', () => {
 
       expect(response.status).toBe(200);
       expect(mockDb.get.mock.calls[1][1]).toEqual([4]);
-      expect(mockDb.run.mock.calls[0][1]).toEqual(['Renamed', null, 4, '2024-03-15', 1, 'test@example.com']);
+      expect(mockDb.run.mock.calls[0][1]).toEqual(['Renamed', null, 4, '2024-03-15', 1, 'test@example.com', 4, 4]);
     });
 
     test('rejects moving a project to a missing client', async () => {
@@ -322,6 +334,20 @@ describe('Project Routes', () => {
       expect(response.status).toBe(400);
       expect(response.body).toEqual({ error: 'Client is archived' });
       expect(mockDb.run).not.toHaveBeenCalled();
+    });
+
+    test('rejects the update when the new client is archived before the write', async () => {
+      mockDb.get
+        .mockImplementationOnce((query, params, callback) => callback(null, { id: 1, client_id: 3 }))
+        .mockImplementationOnce((query, params, callback) => callback(null, { id: 4 }));
+      mockDb.run.mockImplementation((query, params, callback) => {
+        callback.call({ changes: 0 }, null);
+      });
+
+      const response = await request(app).put('/api/projects/1').send({ clientId: 4 });
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: 'Client is archived' });
     });
 
     test('allows updating a project that already belongs to the archived client', async () => {

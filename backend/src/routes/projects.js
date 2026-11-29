@@ -130,12 +130,19 @@ router.post('/', (req, res, next) => {
       }
 
       db.run(
-        'INSERT INTO projects (name, description, client_id, start_date, status, user_email) VALUES (?, ?, ?, ?, ?, ?)',
-        [name, description || null, clientId, startDate, status, req.userEmail],
+        `INSERT INTO projects (name, description, client_id, start_date, status, user_email)
+         SELECT ?, ?, ?, ?, ?, ?
+         FROM clients
+         WHERE id = ? AND archived_at IS NULL`,
+        [name, description || null, clientId, startDate, status, req.userEmail, clientId],
         function(err) {
           if (err) {
             console.error('Database error:', err);
             return res.status(500).json({ error: 'Failed to create project' });
+          }
+
+          if (this.changes === 0) {
+            return res.status(400).json({ error: 'Client is archived' });
           }
 
           sendProject(db, res, this.lastID, req.userEmail, 201,
@@ -209,12 +216,22 @@ router.put('/:id', (req, res, next) => {
           updates.push('updated_at = CURRENT_TIMESTAMP');
           values.push(projectId, req.userEmail);
 
-          const query = `UPDATE projects SET ${updates.join(', ')} WHERE id = ? AND user_email = ?`;
+          let query = `UPDATE projects SET ${updates.join(', ')} WHERE id = ? AND user_email = ?`;
+          if (value.clientId !== undefined) {
+            query += ` AND (? = projects.client_id OR EXISTS (
+              SELECT 1 FROM clients WHERE clients.id = ? AND clients.archived_at IS NULL
+            ))`;
+            values.push(value.clientId, value.clientId);
+          }
 
           db.run(query, values, function(err) {
             if (err) {
               console.error('Database error:', err);
               return res.status(500).json({ error: 'Failed to update project' });
+            }
+
+            if (value.clientId !== undefined && this.changes === 0) {
+              return res.status(400).json({ error: 'Client is archived' });
             }
 
             sendProject(db, res, projectId, req.userEmail, 200,

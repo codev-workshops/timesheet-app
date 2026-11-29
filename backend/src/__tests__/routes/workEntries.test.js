@@ -153,7 +153,7 @@ describe('Work Entry Routes', () => {
       expect(response.body.message).toBe('Work entry created successfully');
       expect(mockDb.run).toHaveBeenCalledWith(
         expect.stringContaining('INSERT INTO work_entries'),
-        [newEntry.clientId, 'test@example.com', newEntry.hours, newEntry.description, newEntry.date],
+        [newEntry.clientId, 'test@example.com', newEntry.hours, newEntry.description, newEntry.date, newEntry.clientId],
         expect.any(Function)
       );
     });
@@ -638,7 +638,7 @@ describe('Work Entry Routes', () => {
       expect(response.body).toEqual({ message: 'Work entry created successfully', workEntry: created });
       expect(mockDb.get.mock.calls[0][0]).toBe('SELECT id, archived_at FROM clients WHERE id = ?');
       expect(mockDb.get.mock.calls[0][1]).toEqual([3]);
-      expect(mockDb.run.mock.calls[0][1]).toEqual([3, 'test@example.com', 2, null, '2024-01-15']);
+      expect(mockDb.run.mock.calls[0][1]).toEqual([3, 'test@example.com', 2, null, '2024-01-15', 3]);
       expect(mockDb.get.mock.calls[1][1]).toEqual([42, 'test@example.com']);
     });
 
@@ -667,6 +667,20 @@ describe('Work Entry Routes', () => {
       expect(mockDb.run).not.toHaveBeenCalled();
     });
 
+    test('should reject the insert when the client is archived before the write', async () => {
+      mockDb.get.mockImplementationOnce((query, params, callback) => callback(null, { id: 3 }));
+      mockDb.run.mockImplementationOnce((query, params, callback) => {
+        callback.call({ changes: 0, lastID: 42 }, null);
+      });
+
+      const response = await request(app)
+        .post('/api/work-entries')
+        .send({ clientId: 3, hours: 2, date: '2024-01-15' });
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: 'Client is archived' });
+    });
+
     test('should check entry ownership and new client existence before updating', async () => {
       const updated = { id: 1, client_id: 2, hours: 4, client_name: 'Beta' };
       mockDb.get
@@ -685,8 +699,9 @@ describe('Work Entry Routes', () => {
       expect(mockDb.get.mock.calls[1][0]).toBe('SELECT id, archived_at FROM clients WHERE id = ?');
       expect(mockDb.get.mock.calls[1][1]).toEqual([2]);
       const [query, params] = mockDb.run.mock.calls[0];
-      expect(query).toBe('UPDATE work_entries SET client_id = ?, hours = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_email = ?');
-      expect(params).toEqual([2, 4, 1, 'test@example.com']);
+      expect(query).toContain('UPDATE work_entries SET client_id = ?, hours = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_email = ?');
+      expect(query).toContain('clients.archived_at IS NULL');
+      expect(params).toEqual([2, 4, 1, 'test@example.com', 2, 2]);
       expect(mockDb.get.mock.calls[2][1]).toEqual([1, 'test@example.com']);
     });
 
@@ -717,6 +732,22 @@ describe('Work Entry Routes', () => {
       expect(response.status).toBe(400);
       expect(response.body).toEqual({ error: 'Client is archived' });
       expect(mockDb.run).not.toHaveBeenCalled();
+    });
+
+    test('should reject the update when the new client is archived before the write', async () => {
+      mockDb.get
+        .mockImplementationOnce((query, params, callback) => callback(null, { id: 1, client_id: 2 }))
+        .mockImplementationOnce((query, params, callback) => callback(null, { id: 3 }));
+      mockDb.run.mockImplementationOnce((query, params, callback) => {
+        callback.call({ changes: 0 }, null);
+      });
+
+      const response = await request(app)
+        .put('/api/work-entries/1')
+        .send({ clientId: 3 });
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: 'Client is archived' });
     });
 
     test('should allow updating an entry that already belongs to the archived client', async () => {
