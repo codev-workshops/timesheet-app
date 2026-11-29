@@ -207,7 +207,12 @@ const WorkEntriesPage: React.FC = () => {
       <Box>
         <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
           <Typography variant="h4">Work Entries</Typography>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpen()}>
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => handleOpen()}
+            disabled={clients.length === 0}
+          >
             Add Work Entry
           </Button>
         </Box>
@@ -218,7 +223,7 @@ const WorkEntriesPage: React.FC = () => {
           </Alert>
         )}
 
-        {clients.length === 0 ? (
+        {clients.length === 0 && workEntries.length === 0 ? (
           <Paper sx={{ p: 3, textAlign: 'center' }}>
             <Typography color="text.secondary" sx={{ mb: 2 }}>
               You need to create at least one client before adding work entries.
@@ -327,12 +332,12 @@ const WorkEntriesPage: React.FC = () => {
                 >
                   {editingEntry && !clients.some((client) => client.id === editingEntry.client_id) && (
                     <MenuItem key={editingEntry.client_id} value={editingEntry.client_id}>
-                      {editingEntry.client_name || 'Archived client'} (Archived)
+                      {editingEntry.client_name || 'Archived client'} (#{editingEntry.client_id}) (Archived)
                     </MenuItem>
                   )}
                   {clients.map((client) => (
                     <MenuItem key={client.id} value={client.id}>
-                      {client.name}
+                      {client.name} (#{client.id})
                     </MenuItem>
                   ))}
                 </Select>

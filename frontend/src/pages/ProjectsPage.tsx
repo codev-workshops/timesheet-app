@@ -192,7 +192,7 @@ const ProjectsPage: React.FC = () => {
           </Alert>
         )}
 
-        {clients.length === 0 ? (
+        {clients.length === 0 && projects.length === 0 ? (
           <Alert severity="info">
             You need to create at least one client before you can add projects.
           </Alert>
@@ -305,12 +305,12 @@ const ProjectsPage: React.FC = () => {
                 >
                   {editingProject && !clients.some((client) => client.id === editingProject.client_id) && (
                     <MenuItem key={editingProject.client_id} value={editingProject.client_id}>
-                      {editingProject.client_name} (Archived)
+                      {editingProject.client_name} (#{editingProject.client_id}) (Archived)
                     </MenuItem>
                   )}
                   {clients.map((client) => (
                     <MenuItem key={client.id} value={client.id}>
-                      {client.name}
+                      {client.name} (#{client.id})
                     </MenuItem>
                   ))}
                 </Select>
