@@ -19,7 +19,7 @@ A full-stack web application for tracking and reporting employee hourly work acr
 ## Features
 
 - ✅ User authentication (email-based with JWT tokens)
-- ✅ Add, edit, and delete clients
+- ✅ Add, edit, archive, and restore shared clients without losing historical work entries
 - ✅ Add, edit, and delete hourly work entries for each client
 - ✅ View hourly reports for each client
 - ✅ Export hourly reports to CSV or PDF
@@ -170,11 +170,13 @@ Frontend will be running at `http://localhost:5173`
 - `GET /api/auth/me` - Get current user info (requires auth)
 
 ### Clients
-- `GET /api/clients` - Get all clients
+- `GET /api/clients` - Get active shared clients (`?includeArchived=true` includes archived clients)
 - `POST /api/clients` - Create new client
-- `GET /api/clients/:id` - Get specific client
+- `GET /api/clients/:id` - Get specific client, including archived clients
 - `PUT /api/clients/:id` - Update client
-- `DELETE /api/clients/:id` - Delete client
+- `DELETE /api/clients` - Archive all active clients without deleting historical data
+- `DELETE /api/clients/:id` - Archive client without deleting historical data
+- `POST /api/clients/:id/restore` - Restore archived client
 
 ### Work Entries
 - `GET /api/work-entries` - Get all work entries (optional ?clientId filter)

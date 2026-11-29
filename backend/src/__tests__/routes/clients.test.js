@@ -39,7 +39,7 @@ describe('Client Routes', () => {
   });
 
   describe('GET /api/clients', () => {
-    test('should return all clients for authenticated user', async () => {
+    test('should return all shared clients', async () => {
       const mockClients = [
         { id: 1, name: 'Client A', description: 'Desc A', created_at: '2024-01-01', updated_at: '2024-01-01' },
         { id: 2, name: 'Client B', description: 'Desc B', created_at: '2024-01-02', updated_at: '2024-01-02' }
@@ -55,7 +55,7 @@ describe('Client Routes', () => {
       expect(response.body).toEqual({ clients: mockClients });
       expect(mockDb.all).toHaveBeenCalledWith(
         expect.stringContaining('SELECT id, name, description'),
-        ['test@example.com'],
+        [],
         expect.any(Function)
       );
     });
@@ -69,6 +69,26 @@ describe('Client Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ clients: [] });
+    });
+
+    test('should exclude archived clients by default', async () => {
+      mockDb.all.mockImplementation((query, params, callback) => {
+        callback(null, []);
+      });
+
+      await request(app).get('/api/clients').expect(200);
+
+      expect(mockDb.all.mock.calls[0][0]).toContain('WHERE archived_at IS NULL');
+    });
+
+    test('should include archived clients when requested', async () => {
+      mockDb.all.mockImplementation((query, params, callback) => {
+        callback(null, []);
+      });
+
+      await request(app).get('/api/clients?includeArchived=true').expect(200);
+
+      expect(mockDb.all.mock.calls[0][0]).not.toContain('WHERE archived_at IS NULL');
     });
 
     test('should handle database error', async () => {
@@ -148,6 +168,9 @@ describe('Client Routes', () => {
       expect(response.status).toBe(201);
       expect(response.body.message).toBe('Client created successfully');
       expect(response.body.client).toEqual(createdClient);
+      expect(mockDb.run.mock.calls[0][1]).toEqual([
+        'New Client', 'New Description', null, null, 'test@example.com'
+      ]);
     });
 
     test('should create client without description', async () => {
@@ -277,7 +300,7 @@ describe('Client Routes', () => {
   });
 
   describe('DELETE /api/clients/:id', () => {
-    test('should delete existing client', async () => {
+    test('should archive existing client', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(null, { id: 1 });
       });
@@ -289,7 +312,8 @@ describe('Client Routes', () => {
       const response = await request(app).delete('/api/clients/1');
 
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({ message: 'Client deleted successfully' });
+      expect(response.body.message).toBe('Client archived successfully');
+      expect(mockDb.run.mock.calls[0][0]).toContain('archived_at = CURRENT_TIMESTAMP');
     });
 
     test('should return 404 if client not found', async () => {
@@ -310,19 +334,19 @@ describe('Client Routes', () => {
       expect(response.body).toEqual({ error: 'Invalid client ID' });
     });
 
-    test('should handle database delete error', async () => {
+    test('should handle database archive error', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(null, { id: 1 });
       });
 
       mockDb.run.mockImplementation((query, params, callback) => {
-        callback(new Error('Delete failed'));
+        callback(new Error('Archive failed'));
       });
 
       const response = await request(app).delete('/api/clients/1');
 
       expect(response.status).toBe(500);
-      expect(response.body).toEqual({ error: 'Failed to delete client' });
+      expect(response.body).toEqual({ error: 'Failed to archive client' });
     });
 
     test('should handle database error when checking client existence', async () => {
@@ -334,6 +358,64 @@ describe('Client Routes', () => {
 
       expect(response.status).toBe(500);
       expect(response.body).toEqual({ error: 'Internal server error' });
+    });
+  });
+
+  describe('DELETE /api/clients', () => {
+    test('should archive all active clients without deleting rows', async () => {
+      mockDb.run.mockImplementation((query, params, callback) => {
+        callback.call({ changes: 2 }, null);
+      });
+
+      const response = await request(app).delete('/api/clients');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({
+        message: 'All active clients archived successfully',
+        archivedCount: 2
+      });
+      expect(mockDb.run.mock.calls[0][0]).toContain('UPDATE clients SET archived_at = CURRENT_TIMESTAMP');
+      expect(mockDb.run.mock.calls[0][0]).toContain('WHERE archived_at IS NULL');
+    });
+
+    test('should handle archive-all database errors', async () => {
+      mockDb.run.mockImplementation((query, params, callback) => {
+        callback(new Error('Archive failed'));
+      });
+
+      const response = await request(app).delete('/api/clients');
+
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({ error: 'Failed to archive clients' });
+    });
+  });
+
+  describe('POST /api/clients/:id/restore', () => {
+    test('should restore an archived client', async () => {
+      const restoredClient = { id: 1, name: 'Client A', archived_at: null };
+      mockDb.get
+        .mockImplementationOnce((query, params, callback) => callback(null, { id: 1 }))
+        .mockImplementationOnce((query, params, callback) => callback(null, restoredClient));
+      mockDb.run.mockImplementation((query, params, callback) => callback(null));
+
+      const response = await request(app).post('/api/clients/1/restore');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({
+        message: 'Client restored successfully',
+        client: restoredClient
+      });
+      expect(mockDb.run.mock.calls[0][0]).toContain('archived_at = NULL');
+    });
+
+    test('should return 404 when restoring a missing client', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => callback(null, undefined));
+
+      const response = await request(app).post('/api/clients/999/restore');
+
+      expect(response.status).toBe(404);
+      expect(response.body).toEqual({ error: 'Client not found' });
+      expect(mockDb.run).not.toHaveBeenCalled();
     });
   });
 

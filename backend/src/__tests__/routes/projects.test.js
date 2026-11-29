@@ -156,7 +156,7 @@ describe('Project Routes', () => {
 
       expect(response.status).toBe(201);
       expect(response.body).toEqual({ message: 'Project created successfully', project });
-      expect(mockDb.get.mock.calls[0][1]).toEqual([3, 'test@example.com']);
+      expect(mockDb.get.mock.calls[0][1]).toEqual([3]);
       expect(mockDb.run.mock.calls[0][1]).toEqual([
         'Website Redesign', 'New marketing site', 3, '2024-02-01', 'active', 'test@example.com'
       ]);
@@ -196,13 +196,23 @@ describe('Project Routes', () => {
       expect(mockDb.run.mock.calls[0][1][3]).toBe(startDate);
     });
 
-    test('rejects a client the user does not own', async () => {
+    test('rejects a missing client', async () => {
       mockDb.get.mockImplementation((query, params, callback) => callback(null, undefined));
 
       const response = await request(app).post('/api/projects').send(validBody);
 
       expect(response.status).toBe(400);
-      expect(response.body).toEqual({ error: 'Client not found or does not belong to user' });
+      expect(response.body).toEqual({ error: 'Client not found' });
+      expect(mockDb.run).not.toHaveBeenCalled();
+    });
+
+    test('rejects a new project for an archived client', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => callback(null, { id: 3, archived_at: '2024-03-01 00:00:00' }));
+
+      const response = await request(app).post('/api/projects').send(validBody);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: 'Client is archived' });
       expect(mockDb.run).not.toHaveBeenCalled();
     });
 
@@ -274,7 +284,7 @@ describe('Project Routes', () => {
       expect(params).toEqual(['completed', 1, 'test@example.com']);
     });
 
-    test('checks ownership of a new client before updating', async () => {
+    test('checks existence of a new client before updating', async () => {
       mockDb.get
         .mockImplementationOnce((query, params, callback) => callback(null, { id: 1 }))
         .mockImplementationOnce((query, params, callback) => callback(null, { id: 4 }))
@@ -286,11 +296,11 @@ describe('Project Routes', () => {
         .send({ clientId: 4, startDate: '2024-03-15', name: 'Renamed', description: '' });
 
       expect(response.status).toBe(200);
-      expect(mockDb.get.mock.calls[1][1]).toEqual([4, 'test@example.com']);
+      expect(mockDb.get.mock.calls[1][1]).toEqual([4]);
       expect(mockDb.run.mock.calls[0][1]).toEqual(['Renamed', null, 4, '2024-03-15', 1, 'test@example.com']);
     });
 
-    test('rejects moving a project to a client the user does not own', async () => {
+    test('rejects moving a project to a missing client', async () => {
       mockDb.get
         .mockImplementationOnce((query, params, callback) => callback(null, { id: 1 }))
         .mockImplementationOnce((query, params, callback) => callback(null, undefined));
@@ -298,8 +308,33 @@ describe('Project Routes', () => {
       const response = await request(app).put('/api/projects/1').send({ clientId: 99 });
 
       expect(response.status).toBe(400);
-      expect(response.body).toEqual({ error: 'Client not found or does not belong to user' });
+      expect(response.body).toEqual({ error: 'Client not found' });
       expect(mockDb.run).not.toHaveBeenCalled();
+    });
+
+    test('rejects moving a project to a different archived client', async () => {
+      mockDb.get
+        .mockImplementationOnce((query, params, callback) => callback(null, { id: 1, client_id: 3 }))
+        .mockImplementationOnce((query, params, callback) => callback(null, { id: 4, archived_at: '2024-03-01 00:00:00' }));
+
+      const response = await request(app).put('/api/projects/1').send({ clientId: 4 });
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: 'Client is archived' });
+      expect(mockDb.run).not.toHaveBeenCalled();
+    });
+
+    test('allows updating a project that already belongs to the archived client', async () => {
+      mockDb.get
+        .mockImplementationOnce((query, params, callback) => callback(null, { id: 1, client_id: 3 }))
+        .mockImplementationOnce((query, params, callback) => callback(null, { id: 3, archived_at: '2024-03-01 00:00:00' }))
+        .mockImplementationOnce((query, params, callback) => callback(null, project));
+      mockDb.run.mockImplementation((query, params, callback) => callback(null));
+
+      const response = await request(app).put('/api/projects/1').send({ clientId: 3, status: 'completed' });
+
+      expect(response.status).toBe(200);
+      expect(mockDb.run).toHaveBeenCalled();
     });
 
     test('returns 404 when the project does not exist', async () => {
@@ -421,7 +456,7 @@ describe('Project Routes', () => {
       const response = await request(app).put('/api/projects/5').send({ status: 'completed' });
 
       expect(response.status).toBe(404);
-      expect(mockDb.get.mock.calls[0][0]).toBe('SELECT id FROM projects WHERE id = ? AND user_email = ?');
+      expect(mockDb.get.mock.calls[0][0]).toBe('SELECT id, client_id FROM projects WHERE id = ? AND user_email = ?');
       expect(mockDb.get.mock.calls[0][1]).toEqual([5, 'test@example.com']);
       expect(mockDb.run).not.toHaveBeenCalled();
     });
@@ -445,7 +480,7 @@ describe('Project Routes', () => {
 
       expect(response.status).toBe(500);
       expect(response.body).toEqual({ error: 'Internal server error' });
-      expect(mockDb.get.mock.calls[1][1]).toEqual([4, 'test@example.com']);
+      expect(mockDb.get.mock.calls[1][1]).toEqual([4]);
       expect(mockDb.run).not.toHaveBeenCalled();
     });
 

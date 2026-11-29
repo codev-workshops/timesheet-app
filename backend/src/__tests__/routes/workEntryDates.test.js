@@ -28,7 +28,7 @@ describe('Legacy work entry dates', () => {
   beforeAll(async () => {
     await initializeDatabase();
     await run('INSERT INTO users (email) VALUES (?)', [email]);
-    clientId = await run('INSERT INTO clients (name, user_email) VALUES (?, ?)', ['Calendar client', email]);
+    clientId = await run('INSERT INTO clients (name) VALUES (?)', ['Calendar client']);
     for (const date of [Date.UTC(2011, 11, 30), '2024-01-01', Date.UTC(2024, 1, 29)]) {
       legacyId = await run(
         'INSERT INTO work_entries (client_id, user_email, hours, date) VALUES (?, ?, ?, ?)',

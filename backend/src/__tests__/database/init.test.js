@@ -13,6 +13,10 @@ jest.mock('sqlite3', () => {
       const cb = typeof paramsOrCallback === 'function' ? paramsOrCallback : callback;
       if (typeof cb === 'function') cb(null, { version: null });
     }),
+    all: jest.fn((query, paramsOrCallback, callback) => {
+      const cb = typeof paramsOrCallback === 'function' ? paramsOrCallback : callback;
+      if (typeof cb === 'function') cb(null, [{ name: 'user_email' }]);
+    }),
     exec: jest.fn((sql, callback) => callback(null)),
     close: jest.fn((callback) => callback(null))
   };
@@ -111,7 +115,6 @@ describe('Database Initialization', () => {
 
       const queries = executedSql(db);
       
-      expect(queries.some(q => q.includes('CREATE INDEX IF NOT EXISTS idx_clients_user_email'))).toBe(true);
       expect(queries.some(q => q.includes('CREATE INDEX IF NOT EXISTS idx_work_entries_client_id'))).toBe(true);
       expect(queries.some(q => q.includes('CREATE INDEX IF NOT EXISTS idx_work_entries_user_email'))).toBe(true);
       expect(queries.some(q => q.includes('CREATE INDEX IF NOT EXISTS idx_work_entries_date'))).toBe(true);
@@ -175,18 +178,19 @@ describe('Database Initialization', () => {
 
       await initializeDatabase();
 
-      expect(db.exec).toHaveBeenCalledTimes(3);
+      expect(db.exec).toHaveBeenCalledTimes(4);
       expect(db.exec.mock.calls[0][0]).toContain('CREATE TABLE IF NOT EXISTS projects');
       expect(db.exec.mock.calls[0][0]).not.toContain('CREATE TABLE IF NOT EXISTS users');
       const inserts = db.run.mock.calls.filter(call => call[0].includes('INSERT INTO schema_migrations'));
       expect(inserts.map(call => call[1])).toEqual([
-        [2, 'create_projects'], [3, 'add_client_department_email'], [4, 'normalize_work_entry_dates']
+        [2, 'create_projects'], [3, 'add_client_department_email'], [4, 'normalize_work_entry_dates'],
+        [5, 'share_clients_across_users']
       ]);
     });
 
     test('should skip migrations that are already applied', async () => {
       const db = getDatabase();
-      db.get.mockImplementationOnce((query, params, callback) => callback(null, { version: 4 }));
+      db.get.mockImplementationOnce((query, params, callback) => callback(null, { version: 5 }));
 
       await initializeDatabase();
 
@@ -204,6 +208,25 @@ describe('Database Initialization', () => {
       expect(runQueries).toContain('ROLLBACK');
       expect(runQueries).not.toContain('COMMIT');
       expect(runQueries.some(q => q.includes('INSERT INTO schema_migrations'))).toBe(false);
+    });
+
+    test('should disable foreign keys only around the client table rebuild', async () => {
+      const db = getDatabase();
+      await initializeDatabase();
+
+      const migrationCall = db.exec.mock.calls.findIndex(call => call[0].includes('CREATE TABLE clients_new'));
+      expect(migrationCall).toBeGreaterThan(-1);
+      const migrationOrder = db.exec.mock.invocationCallOrder[migrationCall];
+      const runQueries = db.run.mock.calls.map(call => call[0]);
+      const offIndex = runQueries.indexOf('PRAGMA foreign_keys = OFF');
+      const onIndex = runQueries.lastIndexOf('PRAGMA foreign_keys = ON');
+      const offOrder = db.run.mock.invocationCallOrder[offIndex];
+      const onOrder = db.run.mock.invocationCallOrder[onIndex];
+
+      expect(offIndex).toBeGreaterThan(-1);
+      expect(onIndex).toBeGreaterThan(offIndex);
+      expect(migrationOrder).toBeGreaterThan(offOrder);
+      expect(onOrder).toBeGreaterThan(migrationOrder);
     });
   });
 
@@ -248,15 +271,19 @@ describe('Database Initialization', () => {
       expect(userTableQuery).toContain('created_at DATETIME DEFAULT CURRENT_TIMESTAMP');
     });
 
-    test('clients table should have foreign key to users', async () => {
+    test('client sharing migration rebuilds clients without user ownership', async () => {
       const db = getDatabase();
       await initializeDatabase();
 
-      const clientTableQuery = statementFor(db, 'CREATE TABLE IF NOT EXISTS clients');
+      const migrationQuery = db.exec.mock.calls.map(call => call[0])
+        .find(sql => sql.includes('CREATE TABLE clients_new'));
 
-      expect(clientTableQuery).toBeDefined();
-      expect(clientTableQuery).toContain('user_email TEXT NOT NULL');
-      expect(clientTableQuery).toContain('FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE');
+      expect(migrationQuery).toBeDefined();
+      expect(migrationQuery).not.toMatch(/^\s*user_email\b/m);
+      expect(migrationQuery).toContain('created_by TEXT');
+      expect(migrationQuery).toContain('archived_at DATETIME');
+      expect(migrationQuery).toContain('DROP TABLE clients');
+      expect(migrationQuery).toContain('ALTER TABLE clients_new RENAME TO clients');
     });
 
     test('projects table should reference clients and restrict status', async () => {
