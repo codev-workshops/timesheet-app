@@ -6,6 +6,7 @@ const createCsvWriter = require('csv-writer').createObjectCsvWriter;
 const PDFDocument = require('pdfkit');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 
 const router = express.Router();
 
@@ -104,7 +105,7 @@ router.get('/export/csv/:clientId', (req, res) => {
           // Create temporary CSV file
           const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
           const filename = `${client.name.replace(/[^a-zA-Z0-9]/g, '_')}_report_${timestamp}.csv`;
-          const tempPath = path.join(__dirname, '../../temp', filename);
+          const tempPath = path.join(__dirname, '../../temp', `${crypto.randomUUID()}.csv`);
           
           // Ensure temp directory exists
           const tempDir = path.dirname(tempPath);

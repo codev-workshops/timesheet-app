@@ -521,7 +521,7 @@ describe('Report Routes', () => {
       expect(mockDb.all.mock.calls[0][1]).toEqual([7, 'test@example.com']);
 
       const writerConfig = csvWriter.createObjectCsvWriter.mock.calls[0][0];
-      expect(path.basename(writerConfig.path)).toMatch(/^Acme_Corp__report_.+\.csv$/);
+      expect(path.basename(writerConfig.path)).toMatch(/^[0-9a-f-]+\.csv$/);
       expect(writerConfig.header).toEqual([
         { id: 'date', title: 'Date' },
         { id: 'hours', title: 'Hours' },
@@ -532,7 +532,8 @@ describe('Report Routes', () => {
 
       const [downloadPath, downloadName] = downloadSpy.mock.calls[0];
       expect(downloadPath).toBe(writerConfig.path);
-      expect(downloadName).toBe(path.basename(writerConfig.path));
+      expect(downloadName).toMatch(/^Acme_Corp__report_.+\.csv$/);
+      expect(downloadName).not.toBe(path.basename(writerConfig.path));
       expect(fs.unlink).toHaveBeenCalledWith(writerConfig.path, expect.any(Function));
     });
 
@@ -545,7 +546,7 @@ describe('Report Routes', () => {
       const writerConfig = csvWriter.createObjectCsvWriter.mock.calls[0][0];
       expect(writerConfig.header.map(column => column.title)).toEqual(['Date', 'Hours', 'Description', 'Created At']);
       expect(writeRecords).toHaveBeenCalledWith([]);
-      expect(downloadSpy).toHaveBeenCalledWith(writerConfig.path, path.basename(writerConfig.path), expect.any(Function));
+      expect(downloadSpy).toHaveBeenCalledWith(writerConfig.path, expect.stringMatching(/^Acme_Corp__report_.+\.csv$/), expect.any(Function));
     });
 
     test('should log a send failure and still delete the temp file', async () => {
