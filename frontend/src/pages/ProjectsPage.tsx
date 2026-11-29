@@ -303,6 +303,11 @@ const ProjectsPage: React.FC = () => {
                   onChange={(e) => setFormData({ ...formData, clientId: Number(e.target.value) })}
                   disabled={isSaving}
                 >
+                  {editingProject && !clients.some((client) => client.id === editingProject.client_id) && (
+                    <MenuItem key={editingProject.client_id} value={editingProject.client_id}>
+                      {editingProject.client_name} (Archived)
+                    </MenuItem>
+                  )}
                   {clients.map((client) => (
                     <MenuItem key={client.id} value={client.id}>
                       {client.name}

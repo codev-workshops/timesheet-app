@@ -325,7 +325,12 @@ const WorkEntriesPage: React.FC = () => {
                   onChange={(e) => setFormData({ ...formData, clientId: Number(e.target.value) })}
                   disabled={createMutation.isPending || updateMutation.isPending}
                 >
-                  {clients.map((client: { id: number; name: string }) => (
+                  {editingEntry && !clients.some((client) => client.id === editingEntry.client_id) && (
+                    <MenuItem key={editingEntry.client_id} value={editingEntry.client_id}>
+                      {editingEntry.client_name || 'Archived client'} (Archived)
+                    </MenuItem>
+                  )}
+                  {clients.map((client) => (
                     <MenuItem key={client.id} value={client.id}>
                       {client.name}
                     </MenuItem>

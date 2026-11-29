@@ -57,8 +57,10 @@ class ApiClient {
   }
 
   // Client endpoints
-  async getClients() {
-    const response = await this.client.get('/api/clients');
+  async getClients(includeArchived = false) {
+    const response = await this.client.get('/api/clients', {
+      params: includeArchived ? { includeArchived: 'true' } : {},
+    });
     return response.data;
   }
 
@@ -77,13 +79,18 @@ class ApiClient {
     return response.data;
   }
 
-  async deleteClient(id: number) {
+  async archiveClient(id: number) {
     const response = await this.client.delete(`/api/clients/${id}`);
     return response.data;
   }
 
-  async deleteAllClients() {
+  async archiveAllClients() {
     const response = await this.client.delete('/api/clients');
+    return response.data;
+  }
+
+  async restoreClient(id: number) {
+    const response = await this.client.post(`/api/clients/${id}/restore`);
     return response.data;
   }
 

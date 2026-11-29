@@ -23,8 +23,8 @@ import {
 import {
   Add as AddIcon,
   Edit as EditIcon,
-  Delete as DeleteIcon,
-  DeleteSweep as DeleteSweepIcon,
+  Archive as ArchiveIcon,
+  Unarchive as UnarchiveIcon,
 } from '@mui/icons-material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import apiClient from '../api/client';
@@ -39,11 +39,9 @@ const ClientsPage: React.FC = () => {
 
   const queryClient = useQueryClient();
 
-  const { data: clientsData, isLoading } = useClients();
+  const { data: clientsData, isLoading } = useClients(true);
 
-  const refreshAfterClientDelete = () => {
-    queryClient.removeQueries({ queryKey: ['projects'] });
-    queryClient.removeQueries({ queryKey: ['workEntries'] });
+  const refreshClients = () => {
     queryClient.invalidateQueries({ queryKey: CLIENTS_KEY });
   };
 
@@ -73,25 +71,35 @@ const ClientsPage: React.FC = () => {
     },
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: (id: number) => apiClient.deleteClient(id),
-    onSuccess: refreshAfterClientDelete,
+  const archiveMutation = useMutation({
+    mutationFn: (id: number) => apiClient.archiveClient(id),
+    onSuccess: refreshClients,
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
-      setError(error.response?.data?.error || 'Failed to delete client');
+      setError(error.response?.data?.error || 'Failed to archive client');
     },
   });
 
-  const deleteAllMutation = useMutation({
-    mutationFn: () => apiClient.deleteAllClients(),
-    onSuccess: refreshAfterClientDelete,
+  const archiveAllMutation = useMutation({
+    mutationFn: () => apiClient.archiveAllClients(),
+    onSuccess: refreshClients,
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
-      setError(error.response?.data?.error || 'Failed to delete all clients');
+      setError(error.response?.data?.error || 'Failed to archive all clients');
+    },
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: (id: number) => apiClient.restoreClient(id),
+    onSuccess: refreshClients,
+    onError: (err: unknown) => {
+      const error = err as { response?: { data?: { error?: string } } };
+      setError(error.response?.data?.error || 'Failed to restore client');
     },
   });
 
   const clients = clientsData?.clients || [];
+  const activeClientCount = clients.filter((client) => !client.archived_at).length;
 
   const handleOpen = (client?: Client) => {
     if (client) {
@@ -146,16 +154,20 @@ const ClientsPage: React.FC = () => {
     }
   };
 
-  const handleDelete = (client: Client) => {
-    if (window.confirm(`Are you sure you want to delete "${client.name}"? Its projects and work entries will also be deleted.`)) {
-      deleteMutation.mutate(client.id);
+  const handleArchive = (client: Client) => {
+    if (window.confirm(`Archive "${client.name}"? Existing projects and work entries will be preserved, but the client cannot be selected for new entries or projects.`)) {
+      archiveMutation.mutate(client.id);
     }
   };
 
-  const handleDeleteAll = () => {
-    if (window.confirm('Are you sure you want to delete ALL clients and their projects and work entries? This action cannot be undone.')) {
-      deleteAllMutation.mutate();
+  const handleArchiveAll = () => {
+    if (window.confirm('Archive all active clients? Existing projects and work entries will be preserved, but these clients cannot be selected for new entries or projects.')) {
+      archiveAllMutation.mutate();
     }
+  };
+
+  const handleRestore = (client: Client) => {
+    restoreMutation.mutate(client.id);
   };
 
   if (isLoading) {
@@ -171,15 +183,15 @@ const ClientsPage: React.FC = () => {
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
         <Typography variant="h4">Clients</Typography>
         <Box display="flex" gap={2}>
-          {clients.length > 0 && (
+          {activeClientCount > 0 && (
             <Button
               variant="outlined"
-              color="error"
-              startIcon={<DeleteSweepIcon />}
-              onClick={handleDeleteAll}
-              disabled={deleteAllMutation.isPending}
+              color="warning"
+              startIcon={<ArchiveIcon />}
+              onClick={handleArchiveAll}
+              disabled={archiveAllMutation.isPending}
             >
-              {deleteAllMutation.isPending ? 'Clearing...' : 'Clear All'}
+              {archiveAllMutation.isPending ? 'Archiving...' : 'Archive All'}
             </Button>
           )}
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpen()}>
@@ -212,9 +224,12 @@ const ClientsPage: React.FC = () => {
                 clients.map((client: Client) => (
                   <TableRow key={client.id}>
                     <TableCell>
-                      <Typography variant="subtitle1" fontWeight="medium">
-                        {client.name}
-                      </Typography>
+                      <Box display="flex" alignItems="center" gap={1}>
+                        <Typography variant="subtitle1" fontWeight="medium">
+                          {client.name}
+                        </Typography>
+                        {client.archived_at && <Chip label="Archived" color="default" size="small" />}
+                      </Box>
                     </TableCell>
                     <TableCell>
                       {client.department ? (
@@ -256,13 +271,27 @@ const ClientsPage: React.FC = () => {
                       >
                         <EditIcon />
                       </IconButton>
-                      <IconButton
-                        onClick={() => handleDelete(client)}
-                        color="error"
-                        size="small"
-                      >
-                        <DeleteIcon />
-                      </IconButton>
+                      {client.archived_at ? (
+                        <IconButton
+                          onClick={() => handleRestore(client)}
+                          color="success"
+                          size="small"
+                          disabled={restoreMutation.isPending}
+                          aria-label={`Restore ${client.name}`}
+                        >
+                          <UnarchiveIcon />
+                        </IconButton>
+                      ) : (
+                        <IconButton
+                          onClick={() => handleArchive(client)}
+                          color="warning"
+                          size="small"
+                          disabled={archiveMutation.isPending}
+                          aria-label={`Archive ${client.name}`}
+                        >
+                          <ArchiveIcon />
+                        </IconButton>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))
