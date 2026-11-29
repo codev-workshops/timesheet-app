@@ -103,7 +103,8 @@ const WorkEntriesPage: React.FC = () => {
 
   const workEntries = workEntriesData?.workEntries || [];
   const clients = clientsData?.clients || [];
-  const hasDuplicateClientNames = new Set(clients.map((client) => client.name)).size !== clients.length;
+  const normalizedClientNames = clients.map((client) => client.name.replace(/\s+/g, ' ').trim());
+  const hasDuplicateClientNames = new Set(normalizedClientNames).size !== clients.length;
 
   const handleOpen = (entry?: WorkEntry) => {
     setDateEdited(false);

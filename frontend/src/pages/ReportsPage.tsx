@@ -45,7 +45,8 @@ const ReportsPage: React.FC = () => {
   });
 
   const clients = clientsData?.clients || [];
-  const hasDuplicateClientNames = new Set(clients.map((client) => client.name)).size !== clients.length;
+  const normalizedClientNames = clients.map((client) => client.name.replace(/\s+/g, ' ').trim());
+  const hasDuplicateClientNames = new Set(normalizedClientNames).size !== clients.length;
   const report = reportData as ClientReport | undefined;
 
   const handleExportCsv = async () => {
