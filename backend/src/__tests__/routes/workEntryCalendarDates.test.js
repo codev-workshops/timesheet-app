@@ -110,8 +110,11 @@ describe('work-entry calendar dates with SQLite', () => {
         [clientId, userEmail, 1, date]);
     }
     return new Promise((resolve, reject) => {
-      getDatabase().all('SELECT id FROM work_entries WHERE client_id = ? ORDER BY id', [clientId],
-        (err, rows) => (err ? reject(err) : resolve(rows.map(row => row.id))));
+      getDatabase().all(
+        'SELECT id FROM work_entries WHERE client_id = ? AND user_email = ? ORDER BY id',
+        [clientId, userEmail],
+        (err, rows) => (err ? reject(err) : resolve(rows.map(row => row.id)))
+      );
     });
   }
 
@@ -120,6 +123,10 @@ describe('work-entry calendar dates with SQLite', () => {
   const outOfRange = 1e20;
 
   it('reads epoch-millisecond edge cases as UTC calendar dates before migration', async () => {
+    const otherEmail = 'other-dates@example.com';
+    await run('INSERT INTO users (email) VALUES (?)', [otherEmail]);
+    await run('INSERT INTO work_entries (client_id, user_email, hours, date) VALUES (?, ?, ?, ?)',
+      [clientId, otherEmail, 1, 0]);
     const ids = await insertLegacyDates([0, lastMsOfLeapDay, fractionalMs, outOfRange, 'not-a-date']);
 
     const dates = [];
