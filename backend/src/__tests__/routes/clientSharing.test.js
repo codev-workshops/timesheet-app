@@ -44,6 +44,39 @@ function exec(sql) {
   });
 }
 
+function archiveBeforeWrite(sqlMarker, clientId) {
+  const database = getDatabase();
+  const originalRun = database.run;
+  let intercepted = false;
+
+  database.run = function(sql, params, callback) {
+    if (!intercepted && typeof sql === 'string' && sql.includes(sqlMarker)) {
+      intercepted = true;
+      originalRun.call(
+        database,
+        'UPDATE clients SET archived_at = CURRENT_TIMESTAMP WHERE id = ?',
+        [clientId],
+        (archiveErr) => {
+          if (archiveErr) {
+            callback.call(this, archiveErr);
+            return;
+          }
+          originalRun.call(database, sql, params, function(err) {
+            callback.call(this, err);
+          });
+        }
+      );
+      return undefined;
+    }
+
+    return originalRun.call(database, sql, params, callback);
+  };
+
+  return () => {
+    database.run = originalRun;
+  };
+}
+
 describe('shared clients with user-owned work entries', () => {
   beforeEach(initializeDatabase);
   afterEach(closeDatabase);
@@ -337,5 +370,96 @@ describe('shared clients with user-owned work entries', () => {
       .set('x-user-email', alice)
       .send({ clientId, hours: 1, date: '2024-03-03' })
       .expect(201);
+  });
+
+  test('guarded writes block assignments when archival lands after validation', async () => {
+    const firstClient = await request(app)
+      .post('/api/clients')
+      .set('x-user-email', alice)
+      .send({ name: 'First Client' })
+      .expect(201);
+    const secondClient = await request(app)
+      .post('/api/clients')
+      .set('x-user-email', alice)
+      .send({ name: 'Second Client' })
+      .expect(201);
+    const firstClientId = firstClient.body.client.id;
+    const secondClientId = secondClient.body.client.id;
+
+    let restoreRun = archiveBeforeWrite('INSERT INTO work_entries', firstClientId);
+    try {
+      await request(app)
+        .post('/api/work-entries')
+        .set('x-user-email', alice)
+        .send({ clientId: firstClientId, hours: 2, date: '2024-03-01' })
+        .expect(400)
+        .expect({ error: 'Client is archived' });
+    } finally {
+      restoreRun();
+    }
+    expect(await all('SELECT id FROM work_entries')).toEqual([]);
+
+    await request(app)
+      .post(`/api/clients/${firstClientId}/restore`)
+      .set('x-user-email', alice)
+      .expect(200);
+    const entry = await request(app)
+      .post('/api/work-entries')
+      .set('x-user-email', alice)
+      .send({ clientId: firstClientId, hours: 2, date: '2024-03-01' })
+      .expect(201);
+
+    restoreRun = archiveBeforeWrite('UPDATE work_entries SET', secondClientId);
+    try {
+      await request(app)
+        .put(`/api/work-entries/${entry.body.workEntry.id}`)
+        .set('x-user-email', alice)
+        .send({ clientId: secondClientId, hours: 4 })
+        .expect(400)
+        .expect({ error: 'Client is archived' });
+    } finally {
+      restoreRun();
+    }
+
+    const unchangedEntries = await all('SELECT client_id, hours FROM work_entries');
+    expect(unchangedEntries).toEqual([{ client_id: firstClientId, hours: 2 }]);
+
+    restoreRun = archiveBeforeWrite('INSERT INTO projects', firstClientId);
+    try {
+      await request(app)
+        .post('/api/projects')
+        .set('x-user-email', alice)
+        .send({ name: 'Guarded Project', clientId: firstClientId, startDate: '2024-03-01' })
+        .expect(400)
+        .expect({ error: 'Client is archived' });
+    } finally {
+      restoreRun();
+    }
+    expect(await all('SELECT id FROM projects')).toEqual([]);
+
+    await request(app)
+      .post(`/api/clients/${firstClientId}/restore`)
+      .set('x-user-email', alice)
+      .expect(200);
+    const project = await request(app)
+      .post('/api/projects')
+      .set('x-user-email', alice)
+      .send({ name: 'Existing Project', clientId: firstClientId, startDate: '2024-03-01' })
+      .expect(201);
+
+    restoreRun = archiveBeforeWrite('UPDATE projects SET', secondClientId);
+    try {
+      await request(app)
+        .put(`/api/projects/${project.body.project.id}`)
+        .set('x-user-email', alice)
+        .send({ clientId: secondClientId, status: 'completed' })
+        .expect(400)
+        .expect({ error: 'Client is archived' });
+    } finally {
+      restoreRun();
+    }
+
+    const unchangedProjects = await all('SELECT client_id, status FROM projects');
+    expect(unchangedProjects).toEqual([{ client_id: firstClientId, status: 'active' }]);
   });
 });
