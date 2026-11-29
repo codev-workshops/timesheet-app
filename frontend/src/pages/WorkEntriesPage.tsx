@@ -103,6 +103,7 @@ const WorkEntriesPage: React.FC = () => {
 
   const workEntries = workEntriesData?.workEntries || [];
   const clients = clientsData?.clients || [];
+  const hasDuplicateClientNames = new Set(clients.map((client) => client.name)).size !== clients.length;
 
   const handleOpen = (entry?: WorkEntry) => {
     setDateEdited(false);
@@ -337,7 +338,7 @@ const WorkEntriesPage: React.FC = () => {
                   )}
                   {clients.map((client) => (
                     <MenuItem key={client.id} value={client.id}>
-                      {client.name} (#{client.id})
+                      {client.name}{hasDuplicateClientNames ? ` (#${client.id})` : ''}
                     </MenuItem>
                   ))}
                 </Select>

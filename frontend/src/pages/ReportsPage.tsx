@@ -45,6 +45,7 @@ const ReportsPage: React.FC = () => {
   });
 
   const clients = clientsData?.clients || [];
+  const hasDuplicateClientNames = new Set(clients.map((client) => client.name)).size !== clients.length;
   const report = reportData as ClientReport | undefined;
 
   const handleExportCsv = async () => {
@@ -133,7 +134,7 @@ const ReportsPage: React.FC = () => {
                     <MenuItem value={0}>Choose a client...</MenuItem>
                     {clients.map((c) => (
                       <MenuItem key={c.id} value={c.id}>
-                        {c.name} (#{c.id}){c.archived_at ? ' (Archived)' : ''}
+                        {c.name}{hasDuplicateClientNames ? ` (#${c.id})` : ''}{c.archived_at ? ' (Archived)' : ''}
                       </MenuItem>
                     ))}
                   </Select>

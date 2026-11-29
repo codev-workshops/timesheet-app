@@ -81,6 +81,7 @@ const ProjectsPage: React.FC = () => {
 
   const projects = projectsData?.projects || [];
   const clients = clientsData?.clients || [];
+  const hasDuplicateClientNames = new Set(clients.map((client) => client.name)).size !== clients.length;
   const isSaving = createMutation.isPending || updateMutation.isPending;
 
   const handleOpen = (project?: Project) => {
@@ -310,7 +311,7 @@ const ProjectsPage: React.FC = () => {
                   )}
                   {clients.map((client) => (
                     <MenuItem key={client.id} value={client.id}>
-                      {client.name} (#{client.id})
+                      {client.name}{hasDuplicateClientNames ? ` (#${client.id})` : ''}
                     </MenuItem>
                   ))}
                 </Select>
