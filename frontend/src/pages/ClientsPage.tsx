@@ -161,7 +161,7 @@ const ClientsPage: React.FC = () => {
   };
 
   const handleArchiveAll = () => {
-    if (window.confirm('Archive all active clients? Existing projects and work entries will be preserved, but these clients cannot be selected for new entries or projects.')) {
+    if (window.confirm('Archive all active clients for every user? Existing projects and work entries will be preserved, but these clients cannot be selected for new entries or projects.')) {
       archiveAllMutation.mutate();
     }
   };
