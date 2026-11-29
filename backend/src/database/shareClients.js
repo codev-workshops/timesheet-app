@@ -13,6 +13,11 @@ function buildMigrationSql(creatorColumn) {
         FOREIGN KEY (created_by) REFERENCES users(email) ON DELETE SET NULL
       );
 
+      CREATE TEMP TABLE clients_sequence_backup(seq INTEGER NOT NULL);
+
+      INSERT INTO clients_sequence_backup(seq)
+      SELECT COALESCE(MAX(seq), 0) FROM sqlite_sequence WHERE name = 'clients';
+
       INSERT INTO clients_new (id, name, description, department, email, created_by, created_at, updated_at)
       SELECT id, name, description, department, email, ${creatorColumn}, created_at, updated_at
       FROM clients;
@@ -20,6 +25,16 @@ function buildMigrationSql(creatorColumn) {
       DROP TABLE clients;
 
       ALTER TABLE clients_new RENAME TO clients;
+
+      UPDATE sqlite_sequence
+      SET seq = MAX((SELECT seq FROM clients_sequence_backup), COALESCE((SELECT MAX(id) FROM clients), 0))
+      WHERE name = 'clients';
+
+      INSERT INTO sqlite_sequence(name, seq)
+      SELECT 'clients', MAX((SELECT seq FROM clients_sequence_backup), COALESCE((SELECT MAX(id) FROM clients), 0))
+      WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'clients');
+
+      DROP TABLE clients_sequence_backup;
 
       CREATE INDEX idx_clients_archived_at ON clients(archived_at);
   `;

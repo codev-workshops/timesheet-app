@@ -26,6 +26,24 @@ function all(sql, params = []) {
   });
 }
 
+function run(sql, params = []) {
+  return new Promise((resolve, reject) => {
+    getDatabase().run(sql, params, function(err) {
+      if (err) {
+        reject(err);
+      } else {
+        resolve(this);
+      }
+    });
+  });
+}
+
+function exec(sql) {
+  return new Promise((resolve, reject) => {
+    getDatabase().exec(sql, (err) => (err ? reject(err) : resolve()));
+  });
+}
+
 describe('shared clients with user-owned work entries', () => {
   beforeEach(initializeDatabase);
   afterEach(closeDatabase);
@@ -119,6 +137,122 @@ describe('shared clients with user-owned work entries', () => {
     expect(columns.map(column => column.name)).not.toContain('user_email');
   });
 
+  test('migrates populated legacy clients without losing links or the ID sequence', async () => {
+    await closeDatabase();
+    getDatabase();
+    await exec(`
+      PRAGMA foreign_keys = ON;
+
+      CREATE TABLE users (
+        email TEXT PRIMARY KEY,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE clients (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        description TEXT,
+        department TEXT,
+        email TEXT,
+        user_email TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE
+      );
+
+      CREATE TABLE work_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id INTEGER NOT NULL,
+        user_email TEXT NOT NULL,
+        hours DECIMAL(5,2) NOT NULL,
+        description TEXT,
+        date DATE NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE,
+        FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE
+      );
+
+      CREATE TABLE projects (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        description TEXT,
+        client_id INTEGER NOT NULL,
+        start_date DATE NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        user_email TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE,
+        FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE
+      );
+
+      CREATE TABLE schema_migrations (
+        version INTEGER PRIMARY KEY,
+        name TEXT,
+        applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+    await run('INSERT INTO users (email) VALUES (?), (?)', [alice, bob]);
+    await run('INSERT INTO clients (name, description, user_email) VALUES (?, ?, ?)', [
+      'Legacy Client', 'Pre-upgrade client', alice
+    ]);
+    await run('INSERT INTO clients (name, user_email) VALUES (?, ?)', ['Deleted Client', alice]);
+    await run('DELETE FROM clients WHERE name = ?', ['Deleted Client']);
+    await run('INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES (?, ?, ?, ?, ?)', [
+      1, alice, 2, 'Alice legacy work', '2024-03-01'
+    ]);
+    await run('INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES (?, ?, ?, ?, ?)', [
+      1, bob, 3, 'Bob legacy work', '2024-03-02'
+    ]);
+    await run('INSERT INTO projects (name, client_id, start_date, status, user_email) VALUES (?, ?, ?, ?, ?)', [
+      'Legacy Project', 1, '2024-03-01', 'active', alice
+    ]);
+    await run('INSERT INTO schema_migrations (version, name) VALUES (?, ?)', [
+      4, 'normalize_work_entry_dates'
+    ]);
+
+    await initializeDatabase();
+
+    const clients = await all('SELECT id, name, description, created_by, archived_at FROM clients');
+    expect(clients).toEqual([
+      expect.objectContaining({
+        id: 1,
+        name: 'Legacy Client',
+        description: 'Pre-upgrade client',
+        created_by: alice,
+        archived_at: null
+      })
+    ]);
+
+    const linkedEntries = await all(`
+      SELECT we.description, we.user_email, c.name AS client_name
+      FROM work_entries we
+      JOIN clients c ON c.id = we.client_id
+      ORDER BY we.id
+    `);
+    expect(linkedEntries).toEqual([
+      { description: 'Alice legacy work', user_email: alice, client_name: 'Legacy Client' },
+      { description: 'Bob legacy work', user_email: bob, client_name: 'Legacy Client' }
+    ]);
+
+    const linkedProjects = await all(`
+      SELECT p.name, p.user_email, c.name AS client_name
+      FROM projects p
+      JOIN clients c ON c.id = p.client_id
+    `);
+    expect(linkedProjects).toEqual([
+      { name: 'Legacy Project', user_email: alice, client_name: 'Legacy Client' }
+    ]);
+
+    const created = await request(app)
+      .post('/api/clients')
+      .set('x-user-email', alice)
+      .send({ name: 'Post-migration Client' })
+      .expect(201);
+    expect(created.body.client.id).toBe(3);
+  });
+
   test('archiving preserves historical entries and blocks new assignments until restore', async () => {
     const created = await request(app)
       .post('/api/clients')
@@ -127,7 +261,7 @@ describe('shared clients with user-owned work entries', () => {
       .expect(201);
     const clientId = created.body.client.id;
 
-    await request(app)
+    const aliceEntry = await request(app)
       .post('/api/work-entries')
       .set('x-user-email', alice)
       .send({ clientId, hours: 2, description: 'Alice historical work', date: '2024-03-01' })
@@ -180,11 +314,17 @@ describe('shared clients with user-owned work entries', () => {
       .expect(400)
       .expect({ error: 'Client is archived' });
 
+    await request(app)
+      .put(`/api/work-entries/${aliceEntry.body.workEntry.id}`)
+      .set('x-user-email', alice)
+      .send({ clientId, hours: 2.5 })
+      .expect(200);
+
     const aliceReport = await request(app)
       .get(`/api/reports/client/${clientId}`)
       .set('x-user-email', alice)
       .expect(200);
-    expect(aliceReport.body.totalHours).toBe(2);
+    expect(aliceReport.body.totalHours).toBe(2.5);
 
     const restored = await request(app)
       .post(`/api/clients/${clientId}/restore`)
