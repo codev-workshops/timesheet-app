@@ -9,6 +9,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  issues: write
 
 jobs:
   security-audit:
@@ -137,8 +138,9 @@ jobs:
           echo "$COVERAGE_OUTPUT"
 
           if [ $COVERAGE_EXIT -ne 0 ]; then
-            FAILURES=$(echo "$COVERAGE_OUTPUT" | grep "^ERROR:" || true)
-            TABLE=$(echo "$COVERAGE_OUTPUT" | sed -n '/^-\{5,\}/,/^-\{5,\}$/p')
+            CLEAN_OUTPUT=$(echo "$COVERAGE_OUTPUT" | sed -E "s/\x1b\[[0-9;]*m//g")
+            FAILURES=$(echo "$CLEAN_OUTPUT" | grep "^ERROR:" || true)
+            TABLE=$(echo "$CLEAN_OUTPUT" | awk '/% Coverage report from/{capture=1} capture{print} capture && /^=+$/ && length($0) > 10{exit}')
 
             echo "coverage_failed=true" >> "$GITHUB_OUTPUT"
 
@@ -188,7 +190,30 @@ jobs:
           EOF
           )
 
-          gh pr comment ${{ github.event.pull_request.number }} --body "$COMMENT"
+          EXISTING=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" --paginate \
+            --jq '[.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("Quality Gate Warning")) | .id] | .[0] // empty')
+
+          if [ -n "$EXISTING" ]; then
+            gh api "repos/${{ github.repository }}/issues/comments/$EXISTING" -X PATCH -f body="$COMMENT" >/dev/null
+            gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" --paginate \
+              --jq '[.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("Quality Gate Warning")) | .id] | .[1:][]' \
+              | while read -r id; do
+                  gh api "repos/${{ github.repository }}/issues/comments/$id" -X DELETE >/dev/null
+                done
+          else
+            gh pr comment ${{ github.event.pull_request.number }} --body "$COMMENT"
+          fi
+
+      - name: Clear stale coverage warnings
+        if: steps.coverage.outputs.coverage_failed == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" --paginate \
+            --jq '[.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("Quality Gate Warning")) | .id] | .[]' \
+            | while read -r id; do
+                gh api "repos/${{ github.repository }}/issues/comments/$id" -X DELETE >/dev/null
+              done
 
 
   trigger-devin-cve-fix:

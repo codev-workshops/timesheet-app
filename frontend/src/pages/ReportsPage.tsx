@@ -36,7 +36,7 @@ const ReportsPage: React.FC = () => {
   const [selectedClientId, setSelectedClientId] = useState<number>(0);
   const [error, setError] = useState('');
 
-  const { data: clientsData, isLoading: clientsLoading } = useClients();
+  const { data: clientsData, isLoading: clientsLoading } = useClients(true);
 
   const { data: reportData, isLoading: reportLoading } = useQuery({
     queryKey: ['clientReport', selectedClientId],
@@ -45,6 +45,8 @@ const ReportsPage: React.FC = () => {
   });
 
   const clients = clientsData?.clients || [];
+  const normalizedClientNames = clients.map((client) => client.name.replace(/\s+/g, ' ').trim());
+  const hasDuplicateClientNames = new Set(normalizedClientNames).size !== clients.length;
   const report = reportData as ClientReport | undefined;
 
   const handleExportCsv = async () => {
@@ -55,7 +57,7 @@ const ReportsPage: React.FC = () => {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      const client = clients.find((c: { id: number; name: string }) => c.id === selectedClientId);
+      const client = clients.find((c) => c.id === selectedClientId);
       a.download = `${client?.name?.replace(/[^a-zA-Z0-9]/g, '_')}_report_${new Date().toISOString().split('T')[0]}.csv`;
       document.body.appendChild(a);
       a.click();
@@ -75,7 +77,7 @@ const ReportsPage: React.FC = () => {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      const client = clients.find((c: { id: number; name: string }) => c.id === selectedClientId);
+      const client = clients.find((c) => c.id === selectedClientId);
       a.download = `${client?.name?.replace(/[^a-zA-Z0-9]/g, '_')}_report_${new Date().toISOString().split('T')[0]}.pdf`;
       document.body.appendChild(a);
       a.click();
@@ -87,7 +89,7 @@ const ReportsPage: React.FC = () => {
     }
   };
 
-  const selectedClient = clients.find((c: { id: number; name: string }) => c.id === selectedClientId);
+  const selectedClient = clients.find((c) => c.id === selectedClientId);
 
   if (clientsLoading) {
     return (
@@ -131,9 +133,9 @@ const ReportsPage: React.FC = () => {
                     label="Select Client"
                   >
                     <MenuItem value={0}>Choose a client...</MenuItem>
-                    {clients.map((c: { id: number; name: string }) => (
+                    {clients.map((c) => (
                       <MenuItem key={c.id} value={c.id}>
-                        {c.name}
+                        {c.name}{hasDuplicateClientNames ? ` (#${c.id})` : ''}{c.archived_at ? ' (Archived)' : ''}
                       </MenuItem>
                     ))}
                   </Select>

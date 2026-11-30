@@ -81,6 +81,8 @@ const ProjectsPage: React.FC = () => {
 
   const projects = projectsData?.projects || [];
   const clients = clientsData?.clients || [];
+  const normalizedClientNames = clients.map((client) => client.name.replace(/\s+/g, ' ').trim());
+  const hasDuplicateClientNames = new Set(normalizedClientNames).size !== clients.length;
   const isSaving = createMutation.isPending || updateMutation.isPending;
 
   const handleOpen = (project?: Project) => {
@@ -192,7 +194,7 @@ const ProjectsPage: React.FC = () => {
           </Alert>
         )}
 
-        {clients.length === 0 ? (
+        {clients.length === 0 && projects.length === 0 ? (
           <Alert severity="info">
             You need to create at least one client before you can add projects.
           </Alert>
@@ -303,9 +305,14 @@ const ProjectsPage: React.FC = () => {
                   onChange={(e) => setFormData({ ...formData, clientId: Number(e.target.value) })}
                   disabled={isSaving}
                 >
+                  {editingProject && !clients.some((client) => client.id === editingProject.client_id) && (
+                    <MenuItem key={editingProject.client_id} value={editingProject.client_id}>
+                      {editingProject.client_name} (#{editingProject.client_id}) (Archived)
+                    </MenuItem>
+                  )}
                   {clients.map((client) => (
                     <MenuItem key={client.id} value={client.id}>
-                      {client.name}
+                      {client.name}{hasDuplicateClientNames ? ` (#${client.id})` : ''}
                     </MenuItem>
                   ))}
                 </Select>

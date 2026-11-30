@@ -243,9 +243,9 @@ describe('Report Routes', () => {
   });
 
   describe('Data Isolation', () => {
-    test('should only return data for authenticated user', async () => {
+    test('should only return work-entry data for authenticated user', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
-        expect(params).toContain('test@example.com');
+        expect(params).toEqual([1]);
         callback(null, { id: 1, name: 'Test Client' });
       });
 
@@ -256,7 +256,7 @@ describe('Report Routes', () => {
 
       await request(app).get('/api/reports/client/1');
 
-      expect(mockDb.get).toHaveBeenCalledWith(
+      expect(mockDb.all).toHaveBeenCalledWith(
         expect.any(String),
         expect.arrayContaining(['test@example.com']),
         expect.any(Function)
@@ -347,7 +347,7 @@ describe('Report Routes', () => {
 
       expect(mockDb.get).toHaveBeenCalledWith(
         expect.stringContaining('SELECT id, name FROM clients'),
-        expect.arrayContaining([1, 'test@example.com']),
+        [1],
         expect.any(Function)
       );
     });
@@ -433,21 +433,21 @@ describe('Report Routes', () => {
 
       expect(mockDb.get).toHaveBeenCalledWith(
         expect.stringContaining('SELECT id, name FROM clients'),
-        expect.arrayContaining([1, 'test@example.com']),
+        [1],
         expect.any(Function)
       );
     });
   });
 
   describe('GET /api/reports/client/:clientId - tenant isolation and totals', () => {
-    test('should return 404 and skip the work-entries query when the client belongs to another user', async () => {
+    test('should return 404 and skip the work-entries query when the client does not exist', async () => {
       mockDb.get.mockImplementationOnce((query, params, callback) => callback(null, undefined));
 
       const response = await request(app).get('/api/reports/client/7');
 
       expect(response.status).toBe(404);
       expect(response.body).toEqual({ error: 'Client not found' });
-      expect(mockDb.get.mock.calls[0][1]).toEqual([7, 'test@example.com']);
+      expect(mockDb.get.mock.calls[0][1]).toEqual([7]);
       expect(mockDb.all).not.toHaveBeenCalled();
     });
 
@@ -460,7 +460,7 @@ describe('Report Routes', () => {
       expect(mockDb.all).not.toHaveBeenCalled();
     });
 
-    test('should scope both queries to the user and sum hours stored as strings', async () => {
+    test('should use a shared client lookup, scope entries to the user and sum hours stored as strings', async () => {
       const client = { id: 7, name: 'Acme' };
       const entries = [
         { id: 1, hours: '1.5', description: 'A', date: '2024-01-02' },
@@ -473,7 +473,7 @@ describe('Report Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ client, workEntries: entries, totalHours: 3.75, entryCount: 2 });
-      expect(mockDb.get.mock.calls[0][1]).toEqual([7, 'test@example.com']);
+      expect(mockDb.get.mock.calls[0][1]).toEqual([7]);
       expect(mockDb.all.mock.calls[0][1]).toEqual([7, 'test@example.com']);
     });
   });
@@ -517,11 +517,11 @@ describe('Report Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.text).toBe('csv-body');
-      expect(mockDb.get.mock.calls[0][1]).toEqual([7, 'test@example.com']);
+      expect(mockDb.get.mock.calls[0][1]).toEqual([7]);
       expect(mockDb.all.mock.calls[0][1]).toEqual([7, 'test@example.com']);
 
       const writerConfig = csvWriter.createObjectCsvWriter.mock.calls[0][0];
-      expect(path.basename(writerConfig.path)).toMatch(/^Acme_Corp__report_.+\.csv$/);
+      expect(path.basename(writerConfig.path)).toMatch(/^[0-9a-f-]+\.csv$/);
       expect(writerConfig.header).toEqual([
         { id: 'date', title: 'Date' },
         { id: 'hours', title: 'Hours' },
@@ -532,7 +532,8 @@ describe('Report Routes', () => {
 
       const [downloadPath, downloadName] = downloadSpy.mock.calls[0];
       expect(downloadPath).toBe(writerConfig.path);
-      expect(downloadName).toBe(path.basename(writerConfig.path));
+      expect(downloadName).toMatch(/^Acme_Corp__report_.+\.csv$/);
+      expect(downloadName).not.toBe(path.basename(writerConfig.path));
       expect(fs.unlink).toHaveBeenCalledWith(writerConfig.path, expect.any(Function));
     });
 
@@ -545,7 +546,7 @@ describe('Report Routes', () => {
       const writerConfig = csvWriter.createObjectCsvWriter.mock.calls[0][0];
       expect(writerConfig.header.map(column => column.title)).toEqual(['Date', 'Hours', 'Description', 'Created At']);
       expect(writeRecords).toHaveBeenCalledWith([]);
-      expect(downloadSpy).toHaveBeenCalledWith(writerConfig.path, path.basename(writerConfig.path), expect.any(Function));
+      expect(downloadSpy).toHaveBeenCalledWith(writerConfig.path, expect.stringMatching(/^Acme_Corp__report_.+\.csv$/), expect.any(Function));
     });
 
     test('should log a send failure and still delete the temp file', async () => {
@@ -582,13 +583,13 @@ describe('Report Routes', () => {
       expect(downloadSpy).not.toHaveBeenCalled();
     });
 
-    test('should return 404 without creating a file when the client belongs to another user', async () => {
+    test('should return 404 without creating a file when the client does not exist', async () => {
       mockDb.get.mockImplementationOnce((query, params, callback) => callback(null, undefined));
 
       const response = await request(app).get('/api/reports/export/csv/7');
 
       expect(response.status).toBe(404);
-      expect(mockDb.get.mock.calls[0][1]).toEqual([7, 'test@example.com']);
+      expect(mockDb.get.mock.calls[0][1]).toEqual([7]);
       expect(mockDb.all).not.toHaveBeenCalled();
       expect(csvWriter.createObjectCsvWriter).not.toHaveBeenCalled();
     });
@@ -660,7 +661,7 @@ describe('Report Routes', () => {
       expect(doc.text).toHaveBeenCalledWith('5.5', 150, 100, { width: 80 });
       expect(doc.text).toHaveBeenCalledWith('Design', 230, 100, { width: 300 });
       expect(doc.text).toHaveBeenCalledWith('No description', 230, 100, { width: 300 });
-      expect(mockDb.get.mock.calls[0][1]).toEqual([7, 'test@example.com']);
+      expect(mockDb.get.mock.calls[0][1]).toEqual([7]);
       expect(mockDb.all.mock.calls[0][1]).toEqual([7, 'test@example.com']);
     });
 
@@ -713,14 +714,14 @@ describe('Report Routes', () => {
       expect(doc.addPage).not.toHaveBeenCalled();
     });
 
-    test('should return 404 without creating a document when the client belongs to another user', async () => {
+    test('should return 404 without creating a document when the client does not exist', async () => {
       mockDb.get.mockImplementationOnce((query, params, callback) => callback(null, undefined));
 
       const response = await request(app).get('/api/reports/export/pdf/7');
 
       expect(response.status).toBe(404);
       expect(response.body).toEqual({ error: 'Client not found' });
-      expect(mockDb.get.mock.calls[0][1]).toEqual([7, 'test@example.com']);
+      expect(mockDb.get.mock.calls[0][1]).toEqual([7]);
       expect(mockDb.all).not.toHaveBeenCalled();
       expect(PDFDocument).not.toHaveBeenCalled();
     });

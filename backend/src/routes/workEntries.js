@@ -88,10 +88,10 @@ router.post('/', (req, res, next) => {
     const { clientId, hours, description, date } = value;
     const db = getDatabase();
 
-    // Verify client exists and belongs to user
+    // Verify the shared client exists
     db.get(
-      'SELECT id FROM clients WHERE id = ? AND user_email = ?',
-      [clientId, req.userEmail],
+      'SELECT id, archived_at FROM clients WHERE id = ?',
+      [clientId],
       (err, row) => {
         if (err) {
           console.error('Database error:', err);
@@ -99,17 +99,28 @@ router.post('/', (req, res, next) => {
         }
 
         if (!row) {
-          return res.status(400).json({ error: 'Client not found or does not belong to user' });
+          return res.status(400).json({ error: 'Client not found' });
+        }
+
+        if (row.archived_at) {
+          return res.status(400).json({ error: 'Client is archived' });
         }
 
         // Create work entry
         db.run(
-          'INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES (?, ?, ?, ?, ?)',
-          [clientId, req.userEmail, hours, description || null, date],
+          `INSERT INTO work_entries (client_id, user_email, hours, description, date)
+           SELECT ?, ?, ?, ?, ?
+           FROM clients
+           WHERE id = ? AND archived_at IS NULL`,
+          [clientId, req.userEmail, hours, description || null, date, clientId],
           function(err) {
             if (err) {
               console.error('Database error:', err);
               return res.status(500).json({ error: 'Failed to create work entry' });
+            }
+
+            if (this.changes === 0) {
+              return res.status(400).json({ error: 'Client is archived' });
             }
 
             // Return the created work entry with client name
@@ -159,7 +170,7 @@ router.put('/:id', (req, res, next) => {
 
     // Check if work entry exists and belongs to user
     db.get(
-      'SELECT id FROM work_entries WHERE id = ? AND user_email = ?',
+      'SELECT id, client_id FROM work_entries WHERE id = ? AND user_email = ?',
       [workEntryId, req.userEmail],
       (err, row) => {
         if (err) {
@@ -171,11 +182,11 @@ router.put('/:id', (req, res, next) => {
           return res.status(404).json({ error: 'Work entry not found' });
         }
 
-        // If clientId is being updated, verify it belongs to user
+        // If clientId is being updated, verify the shared client exists
         if (value.clientId) {
           db.get(
-            'SELECT id FROM clients WHERE id = ? AND user_email = ?',
-            [value.clientId, req.userEmail],
+            'SELECT id, archived_at FROM clients WHERE id = ?',
+            [value.clientId],
             (err, clientRow) => {
               if (err) {
                 console.error('Database error:', err);
@@ -183,7 +194,11 @@ router.put('/:id', (req, res, next) => {
               }
 
               if (!clientRow) {
-                return res.status(400).json({ error: 'Client not found or does not belong to user' });
+                return res.status(400).json({ error: 'Client not found' });
+              }
+
+              if (clientRow.archived_at && value.clientId !== row.client_id) {
+                return res.status(400).json({ error: 'Client is archived' });
               }
 
               performUpdate();
@@ -221,12 +236,22 @@ router.put('/:id', (req, res, next) => {
           updates.push('updated_at = CURRENT_TIMESTAMP');
           values.push(workEntryId, req.userEmail);
 
-          const query = `UPDATE work_entries SET ${updates.join(', ')} WHERE id = ? AND user_email = ?`;
+          let query = `UPDATE work_entries SET ${updates.join(', ')} WHERE id = ? AND user_email = ?`;
+          if (value.clientId !== undefined) {
+            query += ` AND (? = work_entries.client_id OR EXISTS (
+              SELECT 1 FROM clients WHERE clients.id = ? AND clients.archived_at IS NULL
+            ))`;
+            values.push(value.clientId, value.clientId);
+          }
 
           db.run(query, values, function(err) {
             if (err) {
               console.error('Database error:', err);
               return res.status(500).json({ error: 'Failed to update work entry' });
+            }
+
+            if (value.clientId !== undefined && this.changes === 0) {
+              return res.status(400).json({ error: 'Client is archived' });
             }
 
             // Return updated work entry with client name

@@ -9,6 +9,7 @@ export interface Client {
   description: string | null;
   department: string | null;
   email: string | null;
+  archived_at: string | null;
   created_at: string;
   updated_at: string;
 }

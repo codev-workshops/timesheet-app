@@ -2,6 +2,7 @@ const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const fs = require('fs');
 const normalizeWorkEntryDates = require('./normalizeWorkEntryDates');
+const shareClients = require('./shareClients');
 
 let db = null;
 let isClosing = false;
@@ -108,7 +109,8 @@ const migrations = [
         ALTER TABLE clients ADD COLUMN email TEXT;
     `
   },
-  normalizeWorkEntryDates
+  normalizeWorkEntryDates,
+  shareClients
 ];
 
 function run(database, sql, params = []) {
@@ -151,22 +153,42 @@ async function initializeDatabase() {
     .sort((a, b) => a.version - b.version);
 
   for (const migration of pending) {
-    await run(database, 'BEGIN');
+    let transactionOpen = false;
     try {
-      await exec(database, migration.sql);
+      if (migration.disableForeignKeys) {
+        await run(database, 'PRAGMA foreign_keys = OFF');
+      }
+
+      await run(database, 'BEGIN');
+      transactionOpen = true;
+      const migrationSql = typeof migration.getSql === 'function'
+        ? await migration.getSql(database)
+        : migration.sql;
+      await exec(database, migrationSql);
       await run(database, 'INSERT INTO schema_migrations (version, name) VALUES (?, ?)', [
         migration.version,
         migration.name
       ]);
       await run(database, 'COMMIT');
+      transactionOpen = false;
     } catch (err) {
-      try {
-        await run(database, 'ROLLBACK');
-      } catch (rollbackErr) {
-        console.error('Error rolling back migration:', rollbackErr);
+      if (transactionOpen) {
+        try {
+          await run(database, 'ROLLBACK');
+        } catch (rollbackErr) {
+          console.error('Error rolling back migration:', rollbackErr);
+        }
       }
       console.error(`Migration ${migration.version} (${migration.name}) failed:`, err);
       throw err;
+    } finally {
+      if (migration.disableForeignKeys) {
+        try {
+          await run(database, 'PRAGMA foreign_keys = ON');
+        } catch (pragmaErr) {
+          console.error('Error re-enabling foreign keys after migration:', pragmaErr);
+        }
+      }
     }
     console.log(`Applied migration ${migration.version}: ${migration.name}`);
   }

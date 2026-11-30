@@ -15,10 +15,10 @@ const PROJECT_SELECT = `
 // All routes require authentication
 router.use(authenticateUser);
 
-function ensureClientOwned(db, clientId, userEmail, callback) {
+function ensureClientExists(db, clientId, callback) {
   db.get(
-    'SELECT id FROM clients WHERE id = ? AND user_email = ?',
-    [clientId, userEmail],
+    'SELECT id, archived_at FROM clients WHERE id = ?',
+    [clientId],
     callback
   );
 }
@@ -115,23 +115,34 @@ router.post('/', (req, res, next) => {
     const { name, description, clientId, startDate, status } = value;
     const db = getDatabase();
 
-    ensureClientOwned(db, clientId, req.userEmail, (err, client) => {
+    ensureClientExists(db, clientId, (err, client) => {
       if (err) {
         console.error('Database error:', err);
         return res.status(500).json({ error: 'Internal server error' });
       }
 
       if (!client) {
-        return res.status(400).json({ error: 'Client not found or does not belong to user' });
+        return res.status(400).json({ error: 'Client not found' });
+      }
+
+      if (client.archived_at) {
+        return res.status(400).json({ error: 'Client is archived' });
       }
 
       db.run(
-        'INSERT INTO projects (name, description, client_id, start_date, status, user_email) VALUES (?, ?, ?, ?, ?, ?)',
-        [name, description || null, clientId, startDate, status, req.userEmail],
+        `INSERT INTO projects (name, description, client_id, start_date, status, user_email)
+         SELECT ?, ?, ?, ?, ?, ?
+         FROM clients
+         WHERE id = ? AND archived_at IS NULL`,
+        [name, description || null, clientId, startDate, status, req.userEmail, clientId],
         function(err) {
           if (err) {
             console.error('Database error:', err);
             return res.status(500).json({ error: 'Failed to create project' });
+          }
+
+          if (this.changes === 0) {
+            return res.status(400).json({ error: 'Client is archived' });
           }
 
           sendProject(db, res, this.lastID, req.userEmail, 201,
@@ -161,7 +172,7 @@ router.put('/:id', (req, res, next) => {
     const db = getDatabase();
 
     db.get(
-      'SELECT id FROM projects WHERE id = ? AND user_email = ?',
+      'SELECT id, client_id FROM projects WHERE id = ? AND user_email = ?',
       [projectId, req.userEmail],
       (err, row) => {
         if (err) {
@@ -205,12 +216,22 @@ router.put('/:id', (req, res, next) => {
           updates.push('updated_at = CURRENT_TIMESTAMP');
           values.push(projectId, req.userEmail);
 
-          const query = `UPDATE projects SET ${updates.join(', ')} WHERE id = ? AND user_email = ?`;
+          let query = `UPDATE projects SET ${updates.join(', ')} WHERE id = ? AND user_email = ?`;
+          if (value.clientId !== undefined) {
+            query += ` AND (? = projects.client_id OR EXISTS (
+              SELECT 1 FROM clients WHERE clients.id = ? AND clients.archived_at IS NULL
+            ))`;
+            values.push(value.clientId, value.clientId);
+          }
 
           db.run(query, values, function(err) {
             if (err) {
               console.error('Database error:', err);
               return res.status(500).json({ error: 'Failed to update project' });
+            }
+
+            if (value.clientId !== undefined && this.changes === 0) {
+              return res.status(400).json({ error: 'Client is archived' });
             }
 
             sendProject(db, res, projectId, req.userEmail, 200,
@@ -222,14 +243,18 @@ router.put('/:id', (req, res, next) => {
           return applyUpdate();
         }
 
-        ensureClientOwned(db, value.clientId, req.userEmail, (err, client) => {
+        ensureClientExists(db, value.clientId, (err, client) => {
           if (err) {
             console.error('Database error:', err);
             return res.status(500).json({ error: 'Internal server error' });
           }
 
           if (!client) {
-            return res.status(400).json({ error: 'Client not found or does not belong to user' });
+            return res.status(400).json({ error: 'Client not found' });
+          }
+
+          if (client.archived_at && value.clientId !== row.client_id) {
+            return res.status(400).json({ error: 'Client is archived' });
           }
 
           applyUpdate();
