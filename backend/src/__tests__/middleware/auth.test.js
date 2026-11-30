@@ -1,4 +1,4 @@
-const { authenticateUser } = require('../../middleware/auth');
+const { authenticateUser, isValidEmail } = require('../../middleware/auth');
 const { getDatabase } = require('../../database/init');
 
 jest.mock('../../database/init');
@@ -227,6 +227,49 @@ describe('Authentication Middleware', () => {
         expect(req.userEmail).toBe('Mixed.Case@Example.com');
         done();
       });
+    });
+  });
+
+  describe('isValidEmail', () => {
+    const legacyRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    test.each([
+      'test@example.com',
+      'a@b.c',
+      'Mixed.Case@Example.com',
+      'test@mail.example.com',
+      'test@',
+      '@example.com',
+      'test@domain',
+      'test@.com',
+      'test@domain.',
+      'test@@example.com',
+      'te@st@example.com',
+      'test user@example.com',
+      'test@exa\tmple.com',
+      'Bearer abc.def.ghi',
+      '   ',
+      ''
+    ])('matches the original email regex for %p', (value) => {
+      expect(isValidEmail(value)).toBe(legacyRegex.test(value));
+    });
+
+    test('rejects non-string values', () => {
+      expect(isValidEmail(undefined)).toBe(false);
+      expect(isValidEmail(['a@b.c'])).toBe(false);
+    });
+
+    test('rejects addresses longer than 254 characters', () => {
+      const local = 'a'.repeat(64);
+      expect(isValidEmail(`${local}@${'b'.repeat(254 - 64 - 5)}.com`)).toBe(true);
+      expect(isValidEmail(`${local}@${'b'.repeat(254 - 64 - 4)}.com`)).toBe(false);
+    });
+
+    test('handles a ~16 KB crafted header quickly', () => {
+      const crafted = 'a@' + 'a.'.repeat(8000) + '\u0000';
+      const start = Date.now();
+      expect(isValidEmail(crafted)).toBe(false);
+      expect(Date.now() - start).toBeLessThan(50);
     });
   });
 });

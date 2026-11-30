@@ -36,9 +36,11 @@ app.use(helmet({
   strictTransportSecurity: false,
 }));
 
-// CORS configuration - in production, same origin so allow all
+// CORS: in production the frontend is served same-origin, so no cross-origin access unless FRONTEND_URL is set
+const corsOrigin = process.env.FRONTEND_URL
+  || (process.env.NODE_ENV === 'production' ? false : 'http://localhost:5173');
 app.use(cors({
-  origin: process.env.NODE_ENV === 'production' ? true : (process.env.FRONTEND_URL || 'http://localhost:5173'),
+  origin: corsOrigin,
   credentials: true
 }));
 

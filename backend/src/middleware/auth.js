@@ -1,5 +1,20 @@
 const { getDatabase } = require('../database/init');
 
+const MAX_EMAIL_LENGTH = 254;
+
+// Linear-time equivalent of /^[^\s@]+@[^\s@]+\.[^\s@]+$/ (avoids regex backtracking on long headers).
+function isValidEmail(value) {
+  if (typeof value !== 'string' || value.length > MAX_EMAIL_LENGTH || /\s/.test(value)) {
+    return false;
+  }
+  const at = value.indexOf('@');
+  if (at < 1 || at !== value.lastIndexOf('@')) {
+    return false;
+  }
+  const domain = value.slice(at + 1);
+  return domain.slice(1, -1).includes('.');
+}
+
 // Simple email-based authentication middleware.
 // SECURITY: the x-user-email header is self-asserted and never verified, and unknown
 // emails are auto-created, so any caller can act as any user. See SECURITY.md.
@@ -11,9 +26,7 @@ function authenticateUser(req, res, next) {
     return res.status(401).json({ error: 'User email required in x-user-email header' });
   }
 
-  // Validate email format
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(userEmail)) {
+  if (!isValidEmail(userEmail)) {
     return res.status(400).json({ error: 'Invalid email format' });
   }
 
@@ -45,5 +58,6 @@ function authenticateUser(req, res, next) {
 }
 
 module.exports = {
-  authenticateUser
+  authenticateUser,
+  isValidEmail
 };
