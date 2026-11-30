@@ -1,16 +1,8 @@
 const request = require('supertest');
 const express = require('express');
 const { getDatabase } = require('../../database/init');
-const fs = require('fs');
-const path = require('path');
 
 jest.mock('../../database/init');
-jest.mock('fs');
-jest.mock('csv-writer', () => ({
-  createObjectCsvWriter: jest.fn(() => ({
-    writeRecords: jest.fn().mockResolvedValue(undefined)
-  }))
-}));
 jest.mock('pdfkit', () => {
   return jest.fn().mockImplementation(() => ({
     fontSize: jest.fn().mockReturnThis(),
@@ -47,11 +39,6 @@ describe('Report Routes', () => {
       get: jest.fn()
     };
     getDatabase.mockReturnValue(mockDb);
-    
-    // Mock fs methods
-    fs.existsSync = jest.fn().mockReturnValue(true);
-    fs.mkdirSync = jest.fn();
-    fs.unlink = jest.fn((path, callback) => callback(null));
   });
 
   afterEach(() => {
@@ -301,109 +288,6 @@ describe('Report Routes', () => {
     });
   });
 
-  describe('CSV Export Success Path', () => {
-    test('should handle CSV write error', async () => {
-      const mockClient = { id: 1, name: 'Test Client' };
-      const mockWorkEntries = [
-        { date: '2024-01-01', hours: 5, description: 'Work 1', created_at: '2024-01-01' }
-      ];
-
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, mockClient);
-      });
-
-      mockDb.all.mockImplementation((query, params, callback) => {
-        callback(null, mockWorkEntries);
-      });
-
-      const csvWriter = require('csv-writer');
-      csvWriter.createObjectCsvWriter.mockReturnValue({
-        writeRecords: jest.fn().mockRejectedValue(new Error('Write failed'))
-      });
-
-      const response = await request(app).get('/api/reports/export/csv/1');
-
-      expect(response.status).toBe(500);
-      expect(response.body).toEqual({ error: 'Failed to generate CSV report' });
-    });
-
-    test('should verify CSV export calls correct database queries', async () => {
-      const mockClient = { id: 1, name: 'Test Client' };
-
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, mockClient);
-      });
-
-      mockDb.all.mockImplementation((query, params, callback) => {
-        callback(null, []);
-      });
-
-      const csvWriter = require('csv-writer');
-      csvWriter.createObjectCsvWriter.mockReturnValue({
-        writeRecords: jest.fn().mockRejectedValue(new Error('Write failed'))
-      });
-
-      await request(app).get('/api/reports/export/csv/1');
-
-      expect(mockDb.get).toHaveBeenCalledWith(
-        expect.stringContaining('SELECT id, name FROM clients'),
-        [1],
-        expect.any(Function)
-      );
-    });
-
-    test('should create temp directory if it does not exist', async () => {
-      const mockClient = { id: 1, name: 'Test Client' };
-      const mockWorkEntries = [
-        { date: '2024-01-01', hours: 5, description: 'Work 1', created_at: '2024-01-01' }
-      ];
-
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, mockClient);
-      });
-
-      mockDb.all.mockImplementation((query, params, callback) => {
-        callback(null, mockWorkEntries);
-      });
-
-      fs.existsSync.mockReturnValue(false);
-
-      const csvWriter = require('csv-writer');
-      csvWriter.createObjectCsvWriter.mockReturnValue({
-        writeRecords: jest.fn().mockRejectedValue(new Error('Write failed'))
-      });
-
-      await request(app).get('/api/reports/export/csv/1');
-
-      expect(fs.mkdirSync).toHaveBeenCalledWith(expect.any(String), { recursive: true });
-    });
-
-    test('should not create temp directory if it exists', async () => {
-      const mockClient = { id: 1, name: 'Test Client' };
-      const mockWorkEntries = [];
-
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, mockClient);
-      });
-
-      mockDb.all.mockImplementation((query, params, callback) => {
-        callback(null, mockWorkEntries);
-      });
-
-      fs.existsSync.mockReturnValue(true);
-
-      const csvWriter = require('csv-writer');
-      csvWriter.createObjectCsvWriter.mockReturnValue({
-        writeRecords: jest.fn().mockRejectedValue(new Error('Write failed'))
-      });
-
-      await request(app).get('/api/reports/export/csv/1');
-
-      expect(fs.mkdirSync).not.toHaveBeenCalled();
-    });
-  });
-
-
   describe('PDF Export Success Path', () => {
     test('should handle database error when fetching work entries for PDF', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
@@ -484,24 +368,13 @@ describe('Report Routes', () => {
       { date: '2024-01-02', hours: 2, description: 'Design', created_at: '2024-01-02 10:00:00' },
       { date: '2024-01-01', hours: 3.5, description: null, created_at: '2024-01-01 09:00:00' }
     ];
-    let csvWriter;
-    let writeRecords;
-    let downloadSpy;
     let consoleErrorSpy;
 
     beforeEach(() => {
-      csvWriter = require('csv-writer');
-      writeRecords = jest.fn().mockResolvedValue(undefined);
-      csvWriter.createObjectCsvWriter.mockReturnValue({ writeRecords });
-      downloadSpy = jest.spyOn(express.response, 'download').mockImplementation(function(filePath, filename, callback) {
-        this.status(200).send('csv-body');
-        callback(null);
-      });
       consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
     });
 
     afterEach(() => {
-      downloadSpy.mockRestore();
       consoleErrorSpy.mockRestore();
     });
 
@@ -510,31 +383,25 @@ describe('Report Routes', () => {
       mockDb.all.mockImplementationOnce((query, params, callback) => callback(null, rows));
     }
 
-    test('should write the work entries to a CSV file, send it and delete it', async () => {
+    function csvLines(text) {
+      return text.trim().split('\n');
+    }
+
+    test('should send the work entries as a downloadable CSV attachment', async () => {
       mockClientWithEntries(entries);
 
       const response = await request(app).get('/api/reports/export/csv/7');
 
       expect(response.status).toBe(200);
-      expect(response.text).toBe('csv-body');
+      expect(response.headers['content-type']).toMatch(/^text\/csv/);
+      expect(response.headers['content-disposition']).toMatch(/^attachment; filename="Acme_Corp__report_.+\.csv"$/);
       expect(mockDb.get.mock.calls[0][1]).toEqual([7]);
       expect(mockDb.all.mock.calls[0][1]).toEqual([7, 'test@example.com']);
-
-      const writerConfig = csvWriter.createObjectCsvWriter.mock.calls[0][0];
-      expect(path.basename(writerConfig.path)).toMatch(/^[0-9a-f-]+\.csv$/);
-      expect(writerConfig.header).toEqual([
-        { id: 'date', title: 'Date' },
-        { id: 'hours', title: 'Hours' },
-        { id: 'description', title: 'Description' },
-        { id: 'created_at', title: 'Created At' }
+      expect(csvLines(response.text)).toEqual([
+        'Date,Hours,Description,Created At',
+        '2024-01-02,2,Design,2024-01-02 10:00:00',
+        '2024-01-01,3.5,,2024-01-01 09:00:00'
       ]);
-      expect(writeRecords).toHaveBeenCalledWith(entries);
-
-      const [downloadPath, downloadName] = downloadSpy.mock.calls[0];
-      expect(downloadPath).toBe(writerConfig.path);
-      expect(downloadName).toMatch(/^Acme_Corp__report_.+\.csv$/);
-      expect(downloadName).not.toBe(path.basename(writerConfig.path));
-      expect(fs.unlink).toHaveBeenCalledWith(writerConfig.path, expect.any(Function));
     });
 
     test('should send a CSV with only headers for a client with no work entries', async () => {
@@ -543,47 +410,72 @@ describe('Report Routes', () => {
       const response = await request(app).get('/api/reports/export/csv/7');
 
       expect(response.status).toBe(200);
-      const writerConfig = csvWriter.createObjectCsvWriter.mock.calls[0][0];
-      expect(writerConfig.header.map(column => column.title)).toEqual(['Date', 'Hours', 'Description', 'Created At']);
-      expect(writeRecords).toHaveBeenCalledWith([]);
-      expect(downloadSpy).toHaveBeenCalledWith(writerConfig.path, expect.stringMatching(/^Acme_Corp__report_.+\.csv$/), expect.any(Function));
+      expect(csvLines(response.text)).toEqual(['Date,Hours,Description,Created At']);
     });
 
-    test('should log a send failure and still delete the temp file', async () => {
-      downloadSpy.mockImplementation(function(filePath, filename, callback) {
-        this.status(200).end();
-        callback(new Error('socket closed'));
-      });
-      mockClientWithEntries(entries);
-
-      await request(app).get('/api/reports/export/csv/7');
-
-      expect(consoleErrorSpy).toHaveBeenCalledWith('Error sending file:', expect.any(Error));
-      expect(fs.unlink).toHaveBeenCalledTimes(1);
-    });
-
-    test('should log a temp file deletion failure', async () => {
-      fs.unlink = jest.fn((filePath, callback) => callback(new Error('EACCES')));
-      mockClientWithEntries(entries);
+    test('should prefix formula-like descriptions with a single quote', async () => {
+      mockClientWithEntries([
+        { date: '2024-01-03', hours: 1, description: "=cmd|'/c calc'!A1", created_at: '2024-01-03 08:00:00' }
+      ]);
 
       const response = await request(app).get('/api/reports/export/csv/7');
 
       expect(response.status).toBe(200);
-      expect(consoleErrorSpy).toHaveBeenCalledWith('Error deleting temp file:', expect.any(Error));
+      expect(csvLines(response.text)[1]).toBe("2024-01-03,1,'=cmd|'/c calc'!A1,2024-01-03 08:00:00");
     });
 
-    test('should return 500 and not send a file when writing the CSV fails', async () => {
-      writeRecords.mockRejectedValue(new Error('disk full'));
-      mockClientWithEntries(entries);
+    test.each([
+      ['=', '=1+1'],
+      ['+', '+1+1'],
+      ['-', '-1+1'],
+      ['@', '@SUM(A1:A2)'],
+      ['tab', '\tcalc'],
+      ['carriage return', '\rcalc']
+    ])('should neutralise values starting with %s in every string field', async (_, payload) => {
+      mockClientWithEntries([
+        { date: payload, hours: 1, description: payload, created_at: payload }
+      ]);
 
       const response = await request(app).get('/api/reports/export/csv/7');
 
-      expect(response.status).toBe(500);
-      expect(response.body).toEqual({ error: 'Failed to generate CSV report' });
-      expect(downloadSpy).not.toHaveBeenCalled();
+      expect(response.status).toBe(200);
+      const row = response.text.slice(response.text.indexOf('\n') + 1);
+      expect(row).not.toMatch(/(^|,)[=+\-@\t\r]/);
+      expect(row.split(`'${payload}`)).toHaveLength(4);
     });
 
-    test('should return 404 without creating a file when the client does not exist', async () => {
+    test('should leave safe values and non-string fields unchanged', async () => {
+      mockClientWithEntries([
+        { date: '2024-01-04', hours: -1, description: 'Fixed bug #12 - login', created_at: '2024-01-04 08:00:00' }
+      ]);
+
+      const response = await request(app).get('/api/reports/export/csv/7');
+
+      expect(csvLines(response.text)[1]).toBe('2024-01-04,-1,Fixed bug #12 - login,2024-01-04 08:00:00');
+    });
+
+    test('should return 500 when generating the CSV fails', async () => {
+      let isolatedRoutes;
+      jest.isolateModules(() => {
+        jest.doMock('../../database/init', () => ({ getDatabase: () => mockDb }));
+        jest.doMock('csv-writer', () => ({
+          createObjectCsvStringifier: () => { throw new Error('boom'); }
+        }));
+        isolatedRoutes = require('../../routes/reports');
+      });
+      jest.dontMock('csv-writer');
+      const isolatedApp = express();
+      isolatedApp.use('/api/reports', isolatedRoutes);
+      mockClientWithEntries(entries);
+
+      const response = await request(isolatedApp).get('/api/reports/export/csv/7');
+
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({ error: 'Failed to generate CSV report' });
+      expect(consoleErrorSpy).toHaveBeenCalledWith('Error creating CSV:', expect.any(Error));
+    });
+
+    test('should return 404 without querying entries when the client does not exist', async () => {
       mockDb.get.mockImplementationOnce((query, params, callback) => callback(null, undefined));
 
       const response = await request(app).get('/api/reports/export/csv/7');
@@ -591,18 +483,6 @@ describe('Report Routes', () => {
       expect(response.status).toBe(404);
       expect(mockDb.get.mock.calls[0][1]).toEqual([7]);
       expect(mockDb.all).not.toHaveBeenCalled();
-      expect(csvWriter.createObjectCsvWriter).not.toHaveBeenCalled();
-    });
-
-    test('should not create a file when the work-entries query fails', async () => {
-      mockDb.get.mockImplementationOnce((query, params, callback) => callback(null, client));
-      mockDb.all.mockImplementationOnce((query, params, callback) => callback(new Error('Database error')));
-
-      const response = await request(app).get('/api/reports/export/csv/7');
-
-      expect(response.status).toBe(500);
-      expect(response.body).toEqual({ error: 'Internal server error' });
-      expect(csvWriter.createObjectCsvWriter).not.toHaveBeenCalled();
     });
   });
 
