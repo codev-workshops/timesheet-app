@@ -31,6 +31,16 @@ const limiter = rateLimit({
 });
 app.use(limiter);
 
+// Stricter limit on login: the endpoint auto-creates accounts (see SECURITY.md)
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many login attempts, please try again later' }
+});
+app.use('/api/auth/login', loginLimiter);
+
 // Logging
 app.use(morgan('combined'));
 

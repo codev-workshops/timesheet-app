@@ -1,6 +1,9 @@
 const { getDatabase } = require('../database/init');
 
-// Simple email-based authentication middleware
+// Simple email-based authentication middleware.
+// SECURITY: the x-user-email header is self-asserted and never verified, and unknown
+// emails are auto-created, so any caller can act as any user. See SECURITY.md.
+// TODO: replace with real authentication (credential check + signed session/JWT).
 function authenticateUser(req, res, next) {
   const userEmail = req.headers['x-user-email'];
   

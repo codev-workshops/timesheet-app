@@ -9,9 +9,7 @@ let mockDoc;
 jest.mock('../../database/init');
 jest.mock('fs');
 jest.mock('csv-writer', () => ({
-  createObjectCsvWriter: jest.fn(() => ({
-    writeRecords: jest.fn().mockResolvedValue(undefined)
-  }))
+  createObjectCsvStringifier: jest.fn()
 }));
 jest.mock('pdfkit', () => {
   return jest.fn().mockImplementation(() => {
