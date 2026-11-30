@@ -61,6 +61,10 @@ router.get('/client/:clientId', (req, res) => {
   );
 });
 
+// Prefix values Excel/Sheets would evaluate as formulas (CWE-1236).
+const neutralizeCsvFormula = (value) =>
+  typeof value === 'string' && /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+
 // Export client report as CSV
 router.get('/export/csv/:clientId', (req, res) => {
   const clientId = parseInt(req.params.clientId);
@@ -110,7 +114,12 @@ router.get('/export/csv/:clientId', (req, res) => {
                 { id: 'created_at', title: 'Created At' }
               ]
             });
-            const csv = csvStringifier.getHeaderString() + csvStringifier.stringifyRecords(workEntries);
+            const records = workEntries.map((entry) => ({
+              ...entry,
+              description: neutralizeCsvFormula(entry.description)
+            }));
+            const csv = csvStringifier.getHeaderString() +
+              (records.length > 0 ? csvStringifier.stringifyRecords(records) : '');
 
             res.attachment(filename);
             res.send(csv);

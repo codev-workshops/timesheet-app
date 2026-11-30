@@ -91,6 +91,7 @@ Remaining transitive fixes come from a lockfile refresh within existing ranges. 
 ## ESLint security fixes
 
 - `backend/src/routes/reports.js` (CSV export, `GET /api/reports/export/csv/:clientId`): the route wrote a temp file under `backend/temp/` and then called `fs.existsSync`, `fs.mkdirSync` and `fs.unlink` on a path built from the client name (`security/detect-non-literal-fs-filename`, CWE-22). It now builds the CSV in memory with `csv-writer`'s `createObjectCsvStringifier` and sends it with `res.attachment(filename)`. Nothing is written to disk. The filename, `Content-Disposition` and CSV body are unchanged. `Content-Type` is `text/csv; charset=utf-8`.
+- Same route, from review: `description` values starting with `=`, `+`, `-`, `@`, tab or CR are prefixed with `'` so spreadsheets don't evaluate them as formulas (CSV injection, CWE-1236). An export with no entries is now just the header line, with no trailing blank line.
 - `backend/src/__tests__/routes/reports.test.js`: temp-file tests replaced with in-memory tests (exact CSV body and headers, no disk writes, stringifier error returns 500, query scoped by `user_email`).
 - `backend/eslint.config.js` (new) and `frontend/eslint.config.js`: `eslint-plugin-security` recommended rules, so `npx eslint . --format json` in either package covers security rules. Backend `npm run lint` added.
 
@@ -98,7 +99,7 @@ Remaining transitive fixes come from a lockfile refresh within existing ranges. 
 
 - `cd backend && npm audit --json` and `cd frontend && npm audit --json`: 0 vulnerabilities at every severity.
 - `cd backend && npx eslint . --format json`: 0 messages (21 files). `cd frontend && npx eslint . --format json`: 0 messages (15 files).
-- `cd backend && npm test`: 8 suites, 161 tests pass.
+- `cd backend && npm test`: 8 suites, 162 tests pass.
 - `cd frontend && npm run lint && npm run build`: pass.
 - Backend runtime check with `node src/server.js` and curl, because the Jest tests mock sqlite: create client, create work entry, report and CSV export (200, correct headers and CSV quoting, no `temp/` directory created), PDF export, cross-user access returns 404.
 - Frontend runtime check with backend and frontend dev servers: login, then Dashboard, Clients, Work Entries and Reports pages load and their API calls return 200/201 with no console errors.

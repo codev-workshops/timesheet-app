@@ -330,6 +330,30 @@ describe('Report Routes', () => {
       );
     });
 
+    test('should neutralize spreadsheet formulas in description', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, { id: 1, name: 'Test Client' });
+      });
+
+      mockDb.all.mockImplementation((query, params, callback) => {
+        callback(null, [
+          { date: '2024-01-03', hours: 1, description: '=HYPERLINK("http://evil")', created_at: '2024-01-03 08:00:00' },
+          { date: '2024-01-02', hours: 2, description: '+1', created_at: '2024-01-02 08:00:00' },
+          { date: '2024-01-01', hours: 3, description: 'safe -text', created_at: '2024-01-01 08:00:00' }
+        ]);
+      });
+
+      const response = await request(app).get('/api/reports/export/csv/1');
+
+      expect(response.status).toBe(200);
+      expect(response.text).toBe(
+        'Date,Hours,Description,Created At\n' +
+        '2024-01-03,1,"\'=HYPERLINK(""http://evil"")",2024-01-03 08:00:00\n' +
+        "2024-01-02,2,'+1,2024-01-02 08:00:00\n" +
+        '2024-01-01,3,safe -text,2024-01-01 08:00:00\n'
+      );
+    });
+
     test('should not write any file to disk', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(null, { id: 1, name: 'Test Client' });
@@ -342,7 +366,7 @@ describe('Report Routes', () => {
       const response = await request(app).get('/api/reports/export/csv/1');
 
       expect(response.status).toBe(200);
-      expect(response.text).toBe('Date,Hours,Description,Created At\n\n');
+      expect(response.text).toBe('Date,Hours,Description,Created At\n');
       expect(fs.writeFile).not.toHaveBeenCalled();
       expect(fs.writeFileSync).not.toHaveBeenCalled();
       expect(fs.createWriteStream).not.toHaveBeenCalled();
