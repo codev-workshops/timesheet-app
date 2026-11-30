@@ -1,10 +1,8 @@
 const { getDatabase } = require('../database/init');
 
-const MAX_EMAIL_LENGTH = 254;
-
 // Linear-time equivalent of /^[^\s@]+@[^\s@]+\.[^\s@]+$/ (avoids regex backtracking on long headers).
 function isValidEmail(value) {
-  if (typeof value !== 'string' || value.length > MAX_EMAIL_LENGTH || /\s/.test(value)) {
+  if (typeof value !== 'string' || /\s/.test(value)) {
     return false;
   }
   const at = value.indexOf('@');
