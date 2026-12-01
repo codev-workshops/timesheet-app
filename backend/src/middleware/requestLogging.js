@@ -1,5 +1,7 @@
 const morgan = require('morgan');
 
+const combinedFormat = morgan.compile(morgan.combined);
+
 function requestPath(req) {
   return (req.originalUrl || req.url || '').split('?', 1)[0].replace(/^https?:\/\/[^/]+/i, '');
 }
@@ -12,7 +14,7 @@ function accessLogFormat(tokens, req, res) {
   if (isPredictionRelated(req)) {
     return `${req.method} ${requestPath(req)} ${tokens.status(req, res) || '-'}`;
   }
-  return morgan.combined(tokens, req, res);
+  return combinedFormat(tokens, req, res);
 }
 
 function logPrivateError(req, status) {
