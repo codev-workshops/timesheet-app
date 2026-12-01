@@ -43,7 +43,16 @@ function parseServiceOrigin(raw) {
   if (typeof raw !== 'string' || raw.length === 0 || raw !== raw.trim()) {
     return null;
   }
-  if (raw.includes('?') || raw.includes('#')) {
+  if (raw.includes('?') || raw.includes('#') || raw.includes('\\') || raw.includes('@')) {
+    return null;
+  }
+  const schemeSep = raw.indexOf('://');
+  if (schemeSep === -1) {
+    return null;
+  }
+  const afterScheme = raw.slice(schemeSep + 3);
+  const firstSlash = afterScheme.indexOf('/');
+  if (firstSlash !== -1 && firstSlash !== afterScheme.length - 1) {
     return null;
   }
   let parsed;
