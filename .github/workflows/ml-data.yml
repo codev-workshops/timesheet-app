@@ -24,9 +24,10 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install PyYAML==6.0.3
-      - name: Check that workflow-only PRs match the ML Quality path filter
+      - name: Check ML Quality paths, job conditions, and coverage floor
         run: |
           python - <<'PY'
+          import shlex
           from pathlib import Path
 
           import yaml
@@ -38,6 +39,21 @@ jobs:
           if path.as_posix() not in paths or any(p.startswith("!") for p in paths):
               raise SystemExit(f"ML Quality must include {path} in its PR paths without exclusions")
           print(f"ML Quality PR paths include {path} with no exclusions")
+
+          jobs = workflow["jobs"]
+          for job in ("coverage", "security-audit"):
+              if "if" in jobs[job]:
+                  raise SystemExit(f"ML Quality {job} job must not have an if condition")
+
+          for step in jobs["coverage"]["steps"]:
+              args = shlex.split(step.get("run", ""), comments=True)
+              if args[:3] == ["python", "-m", "pytest"] or args[:1] == ["pytest"]:
+                  floors = [arg for arg in args if arg.split("=", 1)[0] == "--cov-fail-under"]
+                  if floors == ["--cov-fail-under=80"]:
+                      break
+          else:
+              raise SystemExit("ML Quality coverage job must run pytest with --cov-fail-under=80")
+          print("ML Quality gate jobs are unconditional and pytest enforces 80% coverage")
           PY
 
   test:

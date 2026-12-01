@@ -16,7 +16,6 @@ permissions:
 jobs:
   coverage:
     name: ML Quality Gate (Test Coverage)
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     defaults:
       run:
