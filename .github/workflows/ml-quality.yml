@@ -1,5 +1,6 @@
 name: ML Quality Checks
 
+# Temporary COD-17 workflow-only trigger control; do not merge.
 on:
   pull_request:
     paths:
