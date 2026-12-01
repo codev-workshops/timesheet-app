@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Generate a synthetic work_entries dataset for task-duration prediction.
+
+Writes:
+  data/synthetic_work_entries.csv  columns: client_id,user_email,hours,description,date
+  data/synthetic_seed.sql          SQLite seed (users, clients, work_entries)
+
+Hours are drawn per task category, scaled by a per-client multiplier and a
+weekday effect, perturbed with Gaussian noise, clipped to (0.25, 24) and rounded
+to the nearest quarter hour. Uses only the standard library so it runs anywhere.
+"""
+
+import argparse
+import csv
+import datetime as dt
+import random
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+MIN_HOURS = 0.25
+MAX_HOURS = 24.0
+
+# category -> (mean hours, std dev of the category's own spread)
+CATEGORIES = {
+    "meeting": (1.0, 0.35),
+    "bugfix": (2.5, 0.9),
+    "feature": (5.5, 1.6),
+    "review": (1.25, 0.45),
+    "deploy": (1.75, 0.6),
+    "research": (3.5, 1.2),
+}
+
+TEMPLATES = [
+    ("meeting", "Weekly sync meeting with {team} team"),
+    ("meeting", "Sprint planning meeting for {project}"),
+    ("bugfix", "Fix {severity} bug in {component}"),
+    ("bugfix", "Investigate and fix production issue in {component}"),
+    ("feature", "Implement {feature} feature for {project}"),
+    ("feature", "Build {component} UI for {feature}"),
+    ("review", "Code review for {component} pull request"),
+    ("deploy", "Deploy {project} release to {env}"),
+    ("research", "Research {topic} options for {project}"),
+    ("research", "Spike on {topic} for {component}"),
+]
+
+FILLERS = {
+    "team": ["platform", "mobile", "data", "design", "QA"],
+    "project": ["billing portal", "customer dashboard", "mobile app", "reporting API", "onboarding flow"],
+    "severity": ["critical", "minor", "regression"],
+    "component": ["login page", "payments service", "search API", "invoice export", "notifications"],
+    "feature": ["CSV export", "dark mode", "SSO login", "audit log", "bulk edit"],
+    "env": ["staging", "production"],
+    "topic": ["caching", "database indexing", "observability", "authentication", "queueing"],
+}
+
+USERS = ["demo@example.com", "alice@example.com", "bob@example.com", "carol@example.com"]
+
+# id, name, owner, duration multiplier
+CLIENTS = [
+    (1, "Acme Corp", "demo@example.com", 1.00),
+    (2, "Globex", "demo@example.com", 1.35),
+    (3, "Initech", "alice@example.com", 0.80),
+    (4, "Umbrella", "alice@example.com", 1.20),
+    (5, "Hooli", "bob@example.com", 0.90),
+    (6, "Stark Industries", "bob@example.com", 1.50),
+    (7, "Wayne Enterprises", "carol@example.com", 1.10),
+    (8, "Wonka Industries", "carol@example.com", 0.70),
+]
+
+# Monday=0 .. Sunday=6: duration multiplier and relative likelihood of an entry
+WEEKDAY_MULTIPLIER = [1.15, 1.05, 1.0, 1.0, 0.8, 0.7, 0.7]
+WEEKDAY_WEIGHT = [1.0, 1.0, 1.0, 1.0, 0.9, 0.12, 0.08]
+
+NOISE_STD = 0.4
+
+
+def render(template, rng):
+    return template.format(**{k: rng.choice(v) for k, v in FILLERS.items()})
+
+
+def sample_hours(category, multiplier, weekday, rng):
+    mean, spread = CATEGORIES[category]
+    base = max(rng.gauss(mean, spread), MIN_HOURS)
+    hours = base * multiplier * WEEKDAY_MULTIPLIER[weekday] + rng.gauss(0, NOISE_STD)
+    hours = min(max(hours, MIN_HOURS), MAX_HOURS)
+    return round(hours * 4) / 4 or MIN_HOURS
+
+
+def generate(rows, start, end, seed):
+    rng = random.Random(seed)
+    days = [start + dt.timedelta(days=i) for i in range((end - start).days + 1)]
+    day_weights = [WEEKDAY_WEIGHT[d.weekday()] for d in days]
+    entries = []
+    for _ in range(rows):
+        day = rng.choices(days, weights=day_weights)[0]
+        client_id, _, owner, multiplier = rng.choice(CLIENTS)
+        category, template = rng.choice(TEMPLATES)
+        entries.append(
+            {
+                "client_id": client_id,
+                "user_email": owner,
+                "hours": sample_hours(category, multiplier, day.weekday(), rng),
+                "description": render(template, rng),
+                "date": day.isoformat(),
+            }
+        )
+    entries.sort(key=lambda e: (e["date"], e["client_id"], e["description"]))
+    return entries
+
+
+def epoch_ms(iso_date):
+    # The backend stores dates as JS Date values (epoch ms), so seed rows must sort with app-created rows.
+    day = dt.date.fromisoformat(iso_date)
+    return int(dt.datetime(day.year, day.month, day.day, tzinfo=dt.timezone.utc).timestamp() * 1000)
+
+
+def sql_str(value):
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def write_csv(entries, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=["client_id", "user_email", "hours", "description", "date"])
+        writer.writeheader()
+        writer.writerows(entries)
+
+
+def write_sql(entries, path):
+    lines = [
+        "-- Synthetic seed data generated by scripts/generate-synthetic-data.py. Do not edit by hand.",
+        "PRAGMA foreign_keys = ON;",
+        "BEGIN TRANSACTION;",
+        "CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);",
+        "CREATE TABLE IF NOT EXISTS clients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
+        "description TEXT, department TEXT, email TEXT, user_email TEXT NOT NULL, "
+        "created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, "
+        "FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE);",
+        "CREATE TABLE IF NOT EXISTS work_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id INTEGER NOT NULL, "
+        "user_email TEXT NOT NULL, hours DECIMAL(5,2) NOT NULL, description TEXT, date DATE NOT NULL, "
+        "created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, "
+        "FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE, "
+        "FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE);",
+    ]
+    lines += [f"INSERT INTO users (email) VALUES ({sql_str(u)});" for u in USERS]
+    lines += [
+        f"INSERT INTO clients (id, name, user_email) VALUES ({cid}, {sql_str(name)}, {sql_str(owner)});"
+        for cid, name, owner, _ in CLIENTS
+    ]
+    lines += [
+        "INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES "
+        f"({e['client_id']}, {sql_str(e['user_email'])}, {e['hours']}, {sql_str(e['description'])}, {epoch_ms(e['date'])});"
+        for e in entries
+    ]
+    lines.append("COMMIT;")
+    path.write_text("\n".join(lines) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--rows", type=int, default=5000)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--start", type=dt.date.fromisoformat, default=dt.date(2024, 1, 1))
+    parser.add_argument("--end", type=dt.date.fromisoformat, default=dt.date(2025, 6, 30))
+    parser.add_argument("--csv", type=Path, default=REPO_ROOT / "data" / "synthetic_work_entries.csv")
+    parser.add_argument("--sql", type=Path, default=REPO_ROOT / "data" / "synthetic_seed.sql")
+    args = parser.parse_args()
+
+    entries = generate(args.rows, args.start, args.end, args.seed)
+    write_csv(entries, args.csv)
+    write_sql(entries, args.sql)
+    print(f"Wrote {len(entries)} rows to {args.csv} and {args.sql}")
+
+
+if __name__ == "__main__":
+    main()

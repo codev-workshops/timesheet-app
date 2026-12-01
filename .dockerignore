@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/coverage
+**/__pycache__
+**/.pytest_cache
+ml-service/artifacts/model.joblib
+e2e/test-results
+e2e/playwright-report
+.git

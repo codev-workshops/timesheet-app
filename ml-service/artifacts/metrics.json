@@ -1,0 +1,26 @@
+{
+  "model": {
+    "type": "ridge",
+    "alpha": 1.0,
+    "mae": 0.9581,
+    "rmse": 1.3155
+  },
+  "baseline": {
+    "type": "global_mean",
+    "value": 3.0054,
+    "mae": 1.8376,
+    "rmse": 2.3411
+  },
+  "split": {
+    "method": "time",
+    "train_rows": 4000,
+    "test_rows": 1000,
+    "train_end": "2025-03-14",
+    "test_start": "2025-03-15"
+  },
+  "features": [
+    "client_id",
+    "description",
+    "date"
+  ]
+}
