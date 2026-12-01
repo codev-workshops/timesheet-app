@@ -23,6 +23,7 @@ A full-stack web application for tracking and reporting employee hourly work acr
 - ✅ Add, edit, and delete hourly work entries for each client
 - ✅ View hourly reports for each client
 - ✅ Export hourly reports to CSV or PDF
+- ✅ ML training dataset extraction from work entries (see [`ml/README.md`](ml/README.md))
 
 ## Tech Stack
 
