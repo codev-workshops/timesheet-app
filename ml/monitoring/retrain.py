@@ -15,7 +15,7 @@ from threadpoolctl import threadpool_limits
 from timesheet_serving.artifact import METADATA_FILE, MODEL_FILE, ArtifactError, bundle_sha256, load_artifact
 
 from monitoring.common import clock, failure
-from monitoring.releases import Release, Store, change_release, wait_for_health
+from monitoring.releases import Release, Store, change_release, journal_transition, wait_for_health
 from timesheet_ml.data.build_dataset import BuildConfig, build_dataset
 from timesheet_ml.data.synthetic import SyntheticConfig
 from timesheet_ml.training import INPUT_SCHEMA, predict_hours, run
@@ -161,14 +161,17 @@ def retrain(store, seed, trigger, now, healthy):
                     record["candidate_mae"] = _mae_for_record(candidate_score.pooled)
                 _gate(incumbent_score, candidate_score, required)
                 store.install(bundle, release)
-                if change_release(store, active, release, healthy):
-                    record.update(decision="promoted", reason="gate_passed")
-                else:
-                    record.update(decision="promotion_failed", reason="candidate_health_check_failed")
+            changed = change_release(store, active, release, healthy)
         except Rejected as exc:
             record.update(decision="rejected", reason=exc.args[0])
         except Exception as exc:
             failure(exc, "Retrain failed")
+        else:
+            if changed:
+                record.update(decision="promoted", reason="gate_passed")
+                journal_transition(store, active, record, healthy)
+                return record
+            record.update(decision="promotion_failed", reason="candidate_health_check_failed")
         store.append(record)
     return record
 

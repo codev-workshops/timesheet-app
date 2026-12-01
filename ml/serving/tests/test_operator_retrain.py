@@ -9,6 +9,7 @@ import sys
 from contextlib import ExitStack
 from datetime import datetime, timezone
 from fractions import Fraction
+from pathlib import Path
 
 import joblib
 import pandas as pd
@@ -162,6 +163,126 @@ def test_qe06_qe08_promote_reject_rollback_and_restore(tmp_path, installed, monk
         assert record["decision"] == "promotion_failed" and store.current() == initial
         assert CANARY not in store.records_file.read_text() + capsys.readouterr().err
     assert subprocess.check_output(["git", "status", "--porcelain", "--", *tracked], cwd=ROOT) == before
+
+
+@pytest.mark.parametrize("operation", ["promote", "rollback"])
+@pytest.mark.parametrize("journal_failure", ["unwritable", "fsync"])
+def test_qe06_qe08_journal_failure_restores_selection_and_serving(
+    operation, journal_failure, tmp_path, installed, monkeypatch, capsys
+):
+    store, initial = installed
+    candidate = _candidate(monkeypatch, tmp_path / "candidate", {"a": 1.25, "b": 2})
+    if operation == "rollback":
+        assert gate.retrain(store, 43, "manual", NOW, lambda _: True)["decision"] == "promoted"
+        original, target = candidate, initial
+        main, args, diagnostic = releases.main, ["rollback"], "Release operation failed"
+    else:
+        original, target = initial, candidate
+        main, args, diagnostic = gate.main, ["--trigger", "manual"], "Retrain failed"
+
+    prior_journal = store.records_file.read_bytes() if store.records_file.exists() else b""
+    if journal_failure == "fsync":
+        fsync = os.fsync
+        synced = []
+
+        def fail_first_sync(fd):
+            synced.append(store.records_file.read_bytes())
+            if len(synced) == 1:
+                raise OSError(CANARY)
+            fsync(fd)
+
+        monkeypatch.setattr(releases.os, "fsync", fail_first_sync)
+        error_type = "OSError"
+    elif operation == "promote":
+        store.records_file.mkdir()
+        error_type = "IsADirectoryError"
+    else:
+        open_path = Path.open
+
+        def read_only_journal(path, mode="r", *args, **kwargs):
+            if path == store.records_file and "a" in mode:
+                raise PermissionError(CANARY)
+            return open_path(path, mode, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", read_only_journal)
+        error_type = "PermissionError"
+
+    seen = []
+    with ExitStack() as server:
+
+        def restart(version, _port):
+            server.close()
+            active = store.current()
+            settings = Settings(
+                jwt_secret=SECRET,
+                pseudonym_key=SYNTHETIC_DEV_KEY,
+                model_root=str(store.bundles),
+                model_dir=active.version,
+                model_sha256=active.sha256,
+            )
+            client = server.enter_context(TestClient(create_app(settings, clock=lambda: NOW.timestamp())))
+            health = client.get("/health")
+            model_info = client.get("/model-info", headers=auth(now=NOW.timestamp()))
+            assert health.status_code == model_info.status_code == 200
+            assert health.json()["model_version"] == version
+            assert model_info.json()["model_version"] == version
+            seen.append(Release(version, model_info.json()["checksum"]))
+            return True
+
+        monkeypatch.setattr(gate if operation == "promote" else releases, "wait_for_health", restart)
+        monkeypatch.setattr(sys, "argv", ["operator", *args, "--now", NOW.isoformat()])
+        monkeypatch.setenv("ML_OPERATOR_STORE", str(store.root))
+        assert main() == 1
+        assert seen == [target, original]
+        assert store.current() == original
+
+    (diagnostic_line,) = capsys.readouterr().err.splitlines()
+    assert json.loads(diagnostic_line) == {"exception_type": error_type, "message": diagnostic}
+    if journal_failure == "fsync":
+        assert len(synced) == 2
+        assert synced[0].startswith(prior_journal) and synced[0] != prior_journal
+        assert synced[1] == prior_journal
+    if store.records_file.is_file():
+        assert store.records_file.read_bytes() == prior_journal
+    if operation == "rollback":
+        assert store.previous(original) == target
+
+
+@pytest.mark.parametrize("decision", ["rejected", "failed", "promotion_failed"])
+def test_qe07_qe08_failed_gate_journal_cannot_change_active_release(decision, tmp_path, installed, monkeypatch, capsys):
+    store, initial = installed
+    candidate = _candidate(monkeypatch, tmp_path / "candidate", {"a": 1.25, "b": 3 if decision == "rejected" else 2})
+    if decision == "failed":
+
+        def fail_inputs(*_):
+            raise RuntimeError(CANARY)
+
+        monkeypatch.setattr(gate, "_inputs", fail_inputs)
+
+    attempted = []
+
+    def fail_append(record):
+        attempted.append(record["decision"])
+        raise OSError(CANARY)
+
+    seen = []
+
+    def healthy(version, _port):
+        seen.append(version)
+        return version == initial.version
+
+    monkeypatch.setattr(store, "append", fail_append)
+    monkeypatch.setattr(gate, "Store", lambda _: store)
+    monkeypatch.setattr(gate, "wait_for_health", healthy)
+    monkeypatch.setattr(sys, "argv", ["retrain", "--trigger", "manual", "--now", NOW.isoformat()])
+    monkeypatch.setenv("ML_OPERATOR_STORE", str(store.root))
+    assert gate.main() == 1
+    assert attempted == [decision]
+    assert store.current() == initial
+    assert seen == ([candidate.version, initial.version] if decision == "promotion_failed" else [])
+    errors = capsys.readouterr().err
+    assert CANARY not in errors
+    assert json.loads(errors.splitlines()[-1]) == {"exception_type": "OSError", "message": "Retrain failed"}
 
 
 @pytest.mark.parametrize(

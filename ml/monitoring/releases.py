@@ -79,10 +79,20 @@ class Store:
             yield
 
     def append(self, record):
-        with self.records_file.open("a") as records:
-            records.write(json.dumps(record, allow_nan=False) + "\n")
-            records.flush()
-            os.fsync(records.fileno())
+        entry = (json.dumps(record, allow_nan=False) + "\n").encode()
+        with self.records_file.open("ab", buffering=0) as records:
+            offset = records.seek(0, os.SEEK_END)
+            try:
+                if records.write(entry) != len(entry):
+                    raise OSError("Incomplete release journal append")
+                os.fsync(records.fileno())
+            except Exception:
+                try:
+                    records.truncate(offset)
+                    os.fsync(records.fileno())
+                except OSError as exc:
+                    failure(exc, "Release journal recovery failed")
+                raise
 
     def previous(self, current):
         lineage = []
@@ -131,12 +141,28 @@ def change_release(store, current, target, healthy):
             return True
     except Exception as exc:
         failure(exc, "Candidate health check failed")
+    restore_release(store, current, healthy)
+    return False
+
+
+def restore_release(store, current, healthy):
     store.select(current)
     try:
-        healthy(current.version)
+        if not healthy(current.version):
+            raise OperatorError("prior_release_unhealthy")
     except Exception as exc:
         failure(exc, "Prior release health check failed")
-    return False
+
+
+def journal_transition(store, current, record, healthy):
+    try:
+        store.append(record)
+    except Exception:
+        try:
+            restore_release(store, current, healthy)
+        except Exception as exc:
+            failure(exc, "Prior release selection restore failed")
+        raise
 
 
 def rollback(store, now, healthy):
@@ -155,7 +181,7 @@ def rollback(store, now, healthy):
             "to_version": prior.version,
             "to_sha256": prior.sha256,
         }
-        store.append(record)
+        journal_transition(store, current, record, healthy)
         return record
 
 

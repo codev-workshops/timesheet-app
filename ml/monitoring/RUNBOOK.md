@@ -41,6 +41,11 @@ and set its trusted pin in `ML_MODEL_SHA256`.
    checksum. If it is still unhealthy, check the supervisor, runtime and bundle
    store and restart the supervisor with the unchanged prior selection. Do not
    rewrite the gate record or force-select a failing candidate.
+   A journal write failure exits nonzero and restores the pre-operation
+   selection for either promotion or rollback. Fix journal storage or
+   permissions, then confirm the original served version and checksum
+   before retrying. If journal recovery also fails, check the journal
+   against the selected release before attempting another operation.
 6. Roll back with `python -m monitoring.releases rollback`. It skips rejected or
    failed candidates, switches to the previous promoted bundle, and restarts.
    Verify previous version and checksum via health and model info. The
