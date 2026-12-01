@@ -236,12 +236,40 @@ def test_validator_fails_the_build_on_what_the_scrubber_misses(tmp_path, monkeyp
     ],
 )
 def test_qe_privacy_cases_in_exported_dataset(raw, expected, tmp_path, monkeypatch, synthetic_db):
+    _assert_exported_description(raw, expected, tmp_path, monkeypatch, synthetic_db)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("x86", "x86"),
+        ("x64", "x64"),
+        ("browser extension 2", "browser extension 2"),
+        ("1920 x 1080", "1920 x 1080"),
+        ("ext 123", "<PHONE>"),
+        ("ext. 123", "<PHONE>"),
+        ("x123", "<PHONE>"),
+        ("extension 123", "<PHONE>"),
+    ],
+)
+def test_qe_standalone_extensions_in_exported_dataset(raw, expected, tmp_path, monkeypatch, synthetic_db):
+    _assert_exported_description(
+        raw,
+        expected,
+        tmp_path,
+        monkeypatch,
+        synthetic_db,
+        cleaning=CleaningConfig(min_description_chars=1, min_description_tokens=1),
+    )
+
+
+def _assert_exported_description(raw, expected, tmp_path, monkeypatch, synthetic_db, **config):
     key = "test-key"
     monkeypatch.setenv(KEY_ENV_VAR, key)
     with sqlite3.connect(synthetic_db) as conn:
         entry_id = conn.execute("SELECT MIN(id) FROM work_entries").fetchone()[0]
         conn.execute("UPDATE work_entries SET description = ? WHERE id = ?", (raw, entry_id))
-    output = build_dataset(_db_config(synthetic_db, tmp_path / "out"))
+    output = build_dataset(_db_config(synthetic_db, tmp_path / "out", **config))
     record_id = Pseudonymizer(key).record(entry_id)
     for fmt, read in (("csv", pd.read_csv), ("parquet", pd.read_parquet)):
         rows = pd.concat(read(path) for path in sorted(output.glob(f"*.{fmt}")))

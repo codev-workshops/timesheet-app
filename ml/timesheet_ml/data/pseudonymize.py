@@ -84,7 +84,10 @@ _NUMBERS = re.compile(
     re.IGNORECASE,
 )
 _LEFTOVER_EXTENSION = re.compile(rf"<PHONE>{_EXTENSION}", re.IGNORECASE)
-_STANDALONE_EXTENSION = re.compile(r"(?<![\w.])(?:ext(?:ension)?\.? +|x *)\d+(?!\w|\.\d)", re.IGNORECASE)
+_STANDALONE_EXTENSION = re.compile(
+    r"(?<![\w.])(?:ext\.? +|(?<!\bbrowser )extension\.? +|x(?!64\b|86\b)|(?<!\d )x +)\d+(?!\w|\.\d)",
+    re.IGNORECASE,
+)
 # Validator: 7+ digits joined by any punctuation except commas (amounts), after dates/times are removed.
 _LOOSE_DIGITS = re.compile(r"\d(?:[^\w<>,]{0,3}\d){6,}")
 _LOOSE_DATE_TIME = re.compile(rf"(?<!\d)(?:{_DATE_TIME})(?!\d)")
