@@ -87,6 +87,7 @@ def test_t30_request_id_and_safe_errors_on_every_status(serve, monkeypatch):
         assert canary not in response.text and token not in response.text and "Traceback" not in response.text
     assert cases[500].json() == {"error": "Internal server error"}
     assert cases[429].headers["retry-after"].isdigit()
+    assert cases[429].json() == {"error": "Rate limit exceeded"}
     health = serve(model_dir="absent", model_sha256="0" * 64).get("/health")
     assert health.status_code == 503
     assert_request_id(health)

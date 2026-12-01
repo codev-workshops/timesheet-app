@@ -15,7 +15,7 @@ def test_t31_tenant_limit_and_isolation(ab):
         assert ab.post("/predict", json=body(), headers=auth(A)).status_code == 200
     throttled = ab.post("/predict", json=body(), headers=auth(A))
     assert throttled.status_code == 429
-    assert throttled.json() == {"error": "Too many requests"}
+    assert throttled.json() == {"error": "Rate limit exceeded"}
     assert int(throttled.headers["retry-after"]) >= 1
     assert ab.post("/predict", json=body(), headers=auth(B)).status_code == 200
 
@@ -48,8 +48,10 @@ def test_t33_failed_auth_limit_per_direct_peer(serve, clock):
         payload = body(client_id=9) if "X-Forwarded-For" in headers else body()
         throttled = client.post("/predict", json=payload, headers=headers)
         assert throttled.status_code == 429 and int(throttled.headers["retry-after"]) >= 1
+        assert throttled.json() == {"error": "Rate limit exceeded"}
     assert client.post("/predict", json=body(), headers=auth(A)).status_code == 200
-    assert client.get("/model-info", headers={"Authorization": "Bearer bad"}).status_code == 429
+    model_info = client.get("/model-info", headers={"Authorization": "Bearer bad"})
+    assert model_info.status_code == 429 and model_info.json() == {"error": "Rate limit exceeded"}
 
     other_peer = client.app  # same app, different direct peer
     from starlette.testclient import TestClient

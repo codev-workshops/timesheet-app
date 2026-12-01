@@ -217,7 +217,7 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
         peer = _peer(request)
         retry = auth_fail_limiter.retry_after(peer)
         if retry is not None:
-            return _Reject(429, {"error": "Too many requests"}, {"Retry-After": str(retry)})
+            return _Reject(429, {"error": "Rate limit exceeded"}, {"Retry-After": str(retry)})
         auth_fail_limiter.hit(peer)
         return _Reject(status, {"error": error})
 
@@ -314,7 +314,7 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
         tenant_key = state.pseudonymizer.user(identity.sub)
         retry = tenant_limiter.acquire(tenant_key)
         if retry is not None:
-            raise _Reject(429, {"error": "Too many requests"}, {"Retry-After": str(retry)})
+            raise _Reject(429, {"error": "Rate limit exceeded"}, {"Retry-After": str(retry)})
         tenant_model = state.model.models.get(tenant_key)
         if tenant_model is None:
             raise _unavailable("tenant_model_unavailable")
