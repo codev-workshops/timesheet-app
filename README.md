@@ -183,6 +183,9 @@ Frontend will be running at `http://localhost:5173`
 - `GET /api/reports/export/csv/:clientId` - Export report as CSV
 - `GET /api/reports/export/pdf/:clientId` - Export report as PDF
 
+### Predictions
+- `POST /api/predictions/duration` - Predict work duration via the ML service. Body: `{ "description": string, "client_id": number }` (client must belong to the caller). Proxies to `POST ${ML_SERVICE_URL}/predict/duration` and returns its JSON; returns `503 { error }` when the ML service times out (`ML_SERVICE_TIMEOUT_MS`, default 1500 ms), errors, or is unreachable so the UI can fall back. Successful responses are cached per user/client/normalized description for `PREDICTION_CACHE_TTL_MS` (default 60000; `0` disables).
+
 All authenticated endpoints require `Authorization: Bearer <token>` header.
 
 ## Security Features
