@@ -23,6 +23,7 @@ A full-stack web application for tracking and reporting employee hourly work acr
 - ✅ Add, edit, and delete hourly work entries for each client
 - ✅ View hourly reports for each client
 - ✅ Export hourly reports to CSV or PDF
+- ✅ Duration prediction accuracy (MAE, % within ±0.5h) on the Dashboard and predicted vs actual hours per client on Reports (reads `GET /api/predictions/accuracy`)
 
 ## Tech Stack
 
@@ -69,7 +70,11 @@ A full-stack web application for tracking and reporting employee hourly work acr
     │   ├── api/
     │   │   └── client.ts         # API client with JWT
     │   ├── components/
-    │   │   └── Layout.tsx        # Main layout
+    │   │   ├── Layout.tsx        # Main layout
+    │   │   ├── PredictionAccuracyCard.tsx  # Dashboard accuracy widget
+    │   │   └── PredictedVsActualTable.tsx  # Reports predicted vs actual
+    │   ├── hooks/
+    │   │   └── usePredictionAccuracy.ts    # TanStack Query hook
     │   ├── contexts/
     │   │   └── AuthContext.tsx   # Auth state management
     │   ├── pages/

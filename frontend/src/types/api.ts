@@ -77,3 +77,19 @@ export interface ApiResponse<T> {
   error?: string;
   message?: string;
 }
+
+export interface ClientPredictionAccuracy {
+  clientId: number;
+  clientName: string;
+  entriesWithPredictions: number;
+  mae: number | null;
+  totalPredictedHours: number;
+  totalActualHours: number;
+}
+
+export interface PredictionAccuracy {
+  mae: number | null;
+  entriesWithPredictions: number;
+  withinHalfHourPct: number | null;
+  byClient?: ClientPredictionAccuracy[];
+}
