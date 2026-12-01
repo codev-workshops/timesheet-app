@@ -31,7 +31,21 @@ test('QE06: tenant model and stored pairs stay isolated across logout and login 
   await page.getByRole('button', { name: 'Logout' }).click();
   await expect(page).toHaveURL(/\/login$/);
   const newAccuracy = responseFor(page, accuracy);
-  await login(page, bob);
+  const responseForBobEntries = responseFor(page, entries);
+  let releaseEntries!: () => void;
+  const holdEntries = new Promise<void>(resolve => { releaseEntries = resolve; });
+  await page.route(`**${entries}`, async route => {
+    await holdEntries;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await login(page, bob);
+    expect.soft(await page.getByText(fixedDescription, { exact: true }).isVisible(),
+      'the prior tenant row must stay hidden while the next tenant list is loading').toBe(false);
+  } finally {
+    releaseEntries();
+  }
+  expect((await responseForBobEntries).ok()).toBe(true);
   expect(await (await newAccuracy).json()).toMatchObject({ count: 0, byClient: [] });
   await expect(card(page).getByText('No predictions yet')).toBeVisible();
   await expect(page.getByText(fixedDescription, { exact: true })).toHaveCount(0);
