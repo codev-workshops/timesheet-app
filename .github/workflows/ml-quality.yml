@@ -1,0 +1,44 @@
+name: ML Quality Checks
+
+on:
+  pull_request:
+    paths:
+      - 'ml/**'
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    name: ML Quality Gate (Test Coverage)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install locked dependencies
+        run: python -m pip install --require-hashes -r requirements.lock
+      - name: Lint Python code
+        run: ruff check . && ruff format --check .
+      - name: Run tests and enforce coverage
+        run: python -m pytest --cov=timesheet_ml --cov-branch --cov-report=term-missing --cov-fail-under=80
+
+  security-audit:
+    name: ML Security Audit (CVE Check)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pip-audit
+        run: python -m pip install pip-audit==2.10.1
+      - name: Audit locked dependencies
+        run: python -m pip_audit --strict --disable-pip --require-hashes -r requirements.lock
