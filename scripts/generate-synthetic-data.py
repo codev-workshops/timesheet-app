@@ -109,6 +109,12 @@ def generate(rows, start, end, seed):
     return entries
 
 
+def epoch_ms(iso_date):
+    # The backend stores dates as JS Date values (epoch ms), so seed rows must sort with app-created rows.
+    day = dt.date.fromisoformat(iso_date)
+    return int(dt.datetime(day.year, day.month, day.day, tzinfo=dt.timezone.utc).timestamp() * 1000)
+
+
 def sql_str(value):
     return "'" + str(value).replace("'", "''") + "'"
 
@@ -144,7 +150,7 @@ def write_sql(entries, path):
     ]
     lines += [
         "INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES "
-        f"({e['client_id']}, {sql_str(e['user_email'])}, {e['hours']}, {sql_str(e['description'])}, {sql_str(e['date'])});"
+        f"({e['client_id']}, {sql_str(e['user_email'])}, {e['hours']}, {sql_str(e['description'])}, {epoch_ms(e['date'])});"
         for e in entries
     ]
     lines.append("COMMIT;")
