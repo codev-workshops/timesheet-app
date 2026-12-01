@@ -27,11 +27,14 @@ test('QE06: tenant model and stored pairs stay isolated across logout and login 
   await expect(row(page, fixedDescription)).toBeVisible();
   await page.getByRole('button', { name: 'Dashboard' }).click();
   await expect(card(page).getByText('100%', { exact: true })).toBeVisible();
+  await expect(page.getByText(fixedDescription, { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Logout' }).click();
   await expect(page).toHaveURL(/\/login$/);
   const newAccuracy = responseFor(page, accuracy);
   const responseForBobEntries = responseFor(page, entries);
+  const bobEntriesRequested = page.waitForRequest(request =>
+    new URL(request.url()).pathname === entries && request.method() === 'GET');
   let releaseEntries!: () => void;
   const holdEntries = new Promise<void>(resolve => { releaseEntries = resolve; });
   await page.route(`**${entries}`, async route => {
@@ -40,6 +43,8 @@ test('QE06: tenant model and stored pairs stay isolated across logout and login 
   }, { times: 1 });
   try {
     await login(page, bob);
+    await bobEntriesRequested;
+    await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
     expect.soft(await page.getByText(fixedDescription, { exact: true }).isVisible(),
       'the prior tenant row must stay hidden while the next tenant list is loading').toBe(false);
   } finally {
