@@ -167,7 +167,10 @@ export class ApiClient {
     { signal }: { signal?: AbortSignal } = {},
   ): Promise<PredictDurationResponse> {
     const body: PredictDurationRequest = { description: description.trim() };
-    if (typeof clientId === 'number' && clientId > 0 && Number.isInteger(clientId)) body.clientId = clientId;
+    if (typeof clientId === 'number') {
+      if (clientId > Number.MAX_SAFE_INTEGER) throw new PredictionError('invalid_request');
+      if (clientId > 0 && Number.isSafeInteger(clientId)) body.clientId = clientId;
+    }
     if (date) body.date = date;
 
     let response: AxiosResponse<unknown>;

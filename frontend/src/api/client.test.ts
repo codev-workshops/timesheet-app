@@ -43,6 +43,7 @@ describe('QE02: prediction request', () => {
     [{ clientId: -1 }, {}],
     [{ clientId: 1.5 }, {}],
     [{ clientId: 7, date: '2024-02-29' }, { clientId: 7, date: '2024-02-29' }],
+    [{ clientId: Number.MAX_SAFE_INTEGER }, { clientId: Number.MAX_SAFE_INTEGER }],
   ] satisfies [Partial<PredictDurationRequest>, Partial<PredictDurationRequest>][])(
     'only sends the allowed fields (%j)',
     async (fields, expected) => {
@@ -65,6 +66,13 @@ describe('QE02: prediction request', () => {
       expect(JSON.parse(config.data)).toEqual({ description: request.description.trim(), ...expected });
     },
   );
+
+  it('rejects a client ID above the safe-integer limit without making a request', async () => {
+    const adapter = transport(example);
+    await expect(new ApiClient(adapter).predictDuration({ ...request, clientId: Number.MAX_SAFE_INTEGER + 1 }))
+      .rejects.toMatchObject({ kind: 'invalid_request' });
+    expect(adapter).not.toHaveBeenCalled();
+  });
 });
 
 describe('QE03: prediction response validation', () => {
