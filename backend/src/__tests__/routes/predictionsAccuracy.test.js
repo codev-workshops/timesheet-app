@@ -341,6 +341,7 @@ describe('COD-13 synthetic work entries and accuracy', () => {
     const privateApp = fixture(getServer(), A, { morganMiddleware: undefined });
     const stdout = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
     const stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    await privateApp.get('/health?logger=combined').expect(200);
     const valid = await privateApp.put(`${WORK}/${id}`).send({ description }).expect(200);
     expect(valid.body.workEntry.description).toBe(description);
     const invalid = { ...PAIR, description, predictionModelVersion: version };
@@ -351,6 +352,7 @@ describe('COD-13 synthetic work entries and accuracy', () => {
       await privateApp.get(ACCURACY).expect(200)
     ];
     const logs = stdout.mock.calls.flat().join('');
+    expect(logs).toContain('"GET /health?logger=combined HTTP/1.1" 200');
     expect(logs).toContain(`POST ${WORK} 400`);
     expect(logs).toContain(`PUT ${WORK}/${id} 400`);
     expect(logs).toContain(`GET ${ACCURACY} 400`);
