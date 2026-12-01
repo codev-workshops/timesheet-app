@@ -42,10 +42,22 @@ function parsePositiveIntConfig(raw, fallback) {
 }
 
 function parseServiceOrigin(raw) {
-  if (typeof raw !== 'string' || raw.length === 0 || raw !== raw.trim()) {
+  if (typeof raw !== 'string' || raw.length === 0) {
     return null;
   }
-  if (raw.includes('?') || raw.includes('#') || raw.includes('\\') || raw.includes('@')) {
+  // Reject all whitespace (spaces, tabs, CR/LF), C0/DEL control chars, and non-ASCII
+  // before WHATWG URL parsing, which otherwise silently strips ASCII tabs/newlines
+  // and applies IDNA/punycode normalization.
+  if (!/^[\x21-\x7E]+$/.test(raw)) {
+    return null;
+  }
+  if (
+    raw.includes('?') ||
+    raw.includes('#') ||
+    raw.includes('\\') ||
+    raw.includes('@') ||
+    raw.includes('%')
+  ) {
     return null;
   }
   const schemeSep = raw.indexOf('://');
@@ -73,6 +85,15 @@ function parseServiceOrigin(raw) {
     return null;
   }
   if (parsed.pathname !== '' && parsed.pathname !== '/') {
+    return null;
+  }
+  // Canonical origin round-trip check closes all remaining WHATWG URL normalizations
+  // (e.g. empty port "host:", leading-zero port ":08000", octal/hex/integer/shorthand IPv4).
+  const withoutTrailingSlash = raw.endsWith('/') ? raw.slice(0, -1) : raw;
+  const lowerRaw = withoutTrailingSlash.toLowerCase();
+  const defaultPort = parsed.protocol === 'http:' ? ':80' : ':443';
+  const expectedWithDefaultPort = parsed.port === '' ? `${parsed.origin}${defaultPort}` : parsed.origin;
+  if (lowerRaw !== parsed.origin && lowerRaw !== expectedWithDefaultPort) {
     return null;
   }
   return parsed.origin;
