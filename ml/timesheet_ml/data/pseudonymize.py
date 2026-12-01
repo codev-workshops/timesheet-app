@@ -84,6 +84,7 @@ _NUMBERS = re.compile(
     re.IGNORECASE,
 )
 _LEFTOVER_EXTENSION = re.compile(rf"<PHONE>{_EXTENSION}", re.IGNORECASE)
+_STANDALONE_EXTENSION = re.compile(r"(?<![\w.])(?:ext(?:ension)?\.? +|x *)\d+(?!\w|\.\d)", re.IGNORECASE)
 # Validator: 7+ digits joined by any punctuation except commas (amounts), after dates/times are removed.
 _LOOSE_DIGITS = re.compile(r"\d(?:[^\w<>,]{0,3}\d){6,}")
 _LOOSE_DATE_TIME = re.compile(rf"(?<!\d)(?:{_DATE_TIME})(?!\d)")
@@ -193,12 +194,17 @@ def _technical_spans(text: str) -> Iterable[tuple[int, int]]:
 
 
 def _scrub_numbers(text: str) -> str:
+    def scrub_part(part: str) -> str:
+        part = _NUMBERS.sub(_scrub_number, part)
+        part = _LEFTOVER_EXTENSION.sub("<PHONE>", part)
+        return _STANDALONE_EXTENSION.sub("<PHONE>", part)
+
     parts = []
     pos = 0
     for start, end in _technical_spans(text):
-        parts.extend((_NUMBERS.sub(_scrub_number, text[pos:start]), text[start:end]))
+        parts.extend((scrub_part(text[pos:start]), text[start:end]))
         pos = end
-    parts.append(_NUMBERS.sub(_scrub_number, text[pos:]))
+    parts.append(scrub_part(text[pos:]))
     return "".join(parts)
 
 
@@ -278,7 +284,6 @@ class Scrubber:
             text = pattern.sub(placeholder, text)
         text = _URL.sub("<URL>", text)
         text = _scrub_numbers(text)
-        text = _LEFTOVER_EXTENSION.sub("<PHONE>", text)
         text = _HONORIFIC_NAME.sub("<PERSON>", text)
         for placeholder, pattern in self._patterns():
             if pattern is not None:
@@ -292,6 +297,7 @@ class Scrubber:
         hits += _LEFTOVER_EXTENSION.findall(text)
         hits += [m.group() for _, pattern in _STRUCTURED_PII for m in pattern.finditer(text)]
         masked = _mask_technical_numbers(text)
+        hits += _STANDALONE_EXTENSION.findall(_LEFTOVER_EXTENSION.sub("<PHONE>", masked))
         hits += _LOOSE_DIGITS.findall(_LOOSE_DATE_TIME.sub(" ", masked))
         hits += [text[a:b] for a, b in name_spans(masked)]
         for _, pattern in self._patterns():

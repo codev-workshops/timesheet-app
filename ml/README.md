@@ -85,7 +85,7 @@ ml/.venv/bin/python ml/generate_data.py
 ml/.venv/bin/python ml/train.py
 ```
 
-`train.py` builds deterministic synthetic splits, searches COD-9-based models, and writes `REPORT.md` and a versioned model with metadata. It cannot take a database URL. Use `--output-dir` and `--report` for runs outside the checked-in evidence paths. See the [experiment report](REPORT.md) and [model card](MODEL_CARD.md) for the checked-in COD-10 snapshot regenerated after the COD-19 dataset changes.
+`train.py` builds synthetic splits using fixed benchmark dates, searches and calibrates COD-9-based models separately for each tenant, and writes `REPORT.md` and a versioned offline model bundle with metadata. It cannot take a database URL. Use `--output-dir` and `--report` for runs outside the checked-in evidence paths. See the [experiment report](REPORT.md) and [model card](MODEL_CARD.md) for the checked-in COD-10 snapshot.
 
 ## Tests
 

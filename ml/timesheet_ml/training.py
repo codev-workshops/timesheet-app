@@ -6,7 +6,7 @@ import hashlib
 import io
 import json
 import platform
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import joblib
@@ -19,7 +19,7 @@ from sklearn.decomposition import TruncatedSVD
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import Ridge
 from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
-from sklearn.pipeline import make_pipeline
+from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import FunctionTransformer
 from threadpoolctl import threadpool_limits
 
@@ -41,6 +41,13 @@ STEP_HOURS = 0.25
 TOLERANCE_HOURS = 0.5
 INTERVAL_LEVEL = 0.90
 CV_FOLDS = 3
+MIN_TRAIN_ROWS = 24
+SVD_COMPONENTS = 24
+COLD_START_HOURS = 1.0
+FULL_RANGE_RADIUS = MAX_HOURS - MIN_HOURS
+TENANT_MODEL = "tenant_models"
+VALIDATION_START = "2025-09-17"
+TEST_START = "2025-11-11"
 MAE_IMPROVEMENT_TARGET = 0.20
 FEATURE_CONFIG = FeatureConfig(word_max_features=256, char_max_features=256)
 
@@ -52,6 +59,25 @@ def round_hours(values) -> np.ndarray:
 
 def predict_hours(model, features) -> np.ndarray:
     return round_hours(model.predict(features))
+
+
+@dataclass(frozen=True)
+class TenantModel:
+    pipeline: Pipeline | None
+    fallback_hours: float
+    radius_hours: float
+
+    def predict(self, features) -> np.ndarray:
+        if self.pipeline is not None:
+            return self.pipeline.predict(features)
+        return np.full(1 if isinstance(features, dict) else len(features), self.fallback_hours)
+
+
+def load_tenant_models(path: Path | str) -> dict[str, TenantModel]:
+    models = joblib.load(path)
+    if not isinstance(models, dict) or not all(isinstance(model, TenantModel) for model in models.values()):
+        raise ValueError("Expected an offline tenant model bundle")
+    return models
 
 
 def prediction_bounds(predicted_hours, radius_hours: float) -> tuple[np.ndarray, np.ndarray]:
@@ -81,10 +107,15 @@ def metrics(actual_hours, predicted_hours) -> dict:
 
 
 def baseline_predictions(train: pd.DataFrame, test: pd.DataFrame) -> dict[str, np.ndarray]:
-    mean = train[TARGET].mean()
-    estimates = {"global_mean": np.full(len(test), mean)}
-    for key, label in (("user_key", "per_user_mean"), ("client_key", "per_client_mean")):
-        estimates[label] = test[key].map(train.groupby(key)[TARGET].mean()).fillna(mean).to_numpy()
+    user_mean = test["user_key"].map(train.groupby("user_key")[TARGET].mean()).fillna(COLD_START_HOURS)
+    client_mean = train.groupby(["user_key", "client_key"])[TARGET].mean()
+    estimates = {
+        "global_mean": np.full(len(test), train[TARGET].mean()),
+        "per_user_mean": user_mean,
+        "per_client_mean": client_mean.reindex(pd.MultiIndex.from_frame(test[["user_key", "client_key"]]))
+        .set_axis(test.index)
+        .fillna(user_mean),
+    }
     return {name: round_hours(values) for name, values in estimates.items()}
 
 
@@ -107,7 +138,7 @@ def _candidates(seed: int):
             {"histgradientboostingregressor__max_leaf_nodes": [7, 15]},
         ),
         "gbm_svd_embeddings": (
-            make_pipeline(TruncatedSVD(n_components=24, random_state=seed), boosting),
+            make_pipeline(TruncatedSVD(n_components=SVD_COMPONENTS, random_state=seed), boosting),
             {"histgradientboostingregressor__max_leaf_nodes": [7, 15]},
         ),
     }
@@ -117,12 +148,15 @@ def _negative_mae(model, X, y) -> float:
     return -float(np.mean(np.abs(np.asarray(y) - predict_hours(model, X))))
 
 
-def select_model(train: pd.DataFrame, seed: int):
+def _select_model(train: pd.DataFrame, seed: int):
     X, y = train[list(INPUT_SCHEMA)], train[TARGET]
     folds = list(date_folds(X["date"]))
+    min_fold_rows = min(len(fit) for fit, _ in folds)
     results = {}
     models = {}
     for name, (estimator, parameters) in _candidates(seed).items():
+        if name == "gbm_svd_embeddings" and min_fold_rows < SVD_COMPONENTS:
+            continue
         # Transform the regression target, not the target-derived COD-9 history feature.
         regressor = TransformedTargetRegressor(regressor=estimator, func=np.log1p, inverse_func=np.expm1)
         search = GridSearchCV(
@@ -142,26 +176,64 @@ def select_model(train: pd.DataFrame, seed: int):
     return winner, models[winner], results
 
 
-def evaluate(train, validation, test, winner, model) -> dict:
-    predictions = predict_hours(model, test[list(INPUT_SCHEMA)])
-    radius = residual_radius(validation[TARGET], predict_hours(model, validation[list(INPUT_SCHEMA)]))
-    lower, upper = prediction_bounds(predictions, radius)
+def fit_tenant_models(train: pd.DataFrame, validation: pd.DataFrame, seed: int) -> tuple[dict[str, TenantModel], dict]:
+    models = {}
+    evidence = {}
+    validation_by_tenant = {tenant: rows for tenant, rows in validation.groupby("user_key")}
+    with threadpool_limits(limits=1):
+        for tenant, rows in train.groupby("user_key", sort=True):
+            mean = float(rows[TARGET].mean())
+            local_validation = validation_by_tenant.get(tenant)
+            if len(rows) < MIN_TRAIN_ROWS or rows["date"].nunique() <= CV_FOLDS:
+                winner, pipeline, results = "tenant_mean", None, {}
+            else:
+                winner, pipeline, results = _select_model(rows, seed)
+            model = TenantModel(pipeline, mean, FULL_RANGE_RADIUS)
+            if local_validation is not None:
+                radius = residual_radius(
+                    local_validation[TARGET], predict_hours(model, local_validation[list(INPUT_SCHEMA)])
+                )
+                model = TenantModel(pipeline, mean, radius)
+            models[tenant] = model
+            evidence[tenant] = {
+                "estimator": winner,
+                "training_rows": len(rows),
+                "validation_rows": 0 if local_validation is None else len(local_validation),
+                "cross_validation": results,
+                "radius_hours": model.radius_hours,
+                "transformed_features": [] if pipeline is None else get_feature_names(pipeline),
+            }
+    return models, evidence
+
+
+def predict_offline(models: dict[str, TenantModel], rows: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    cold_start = TenantModel(None, COLD_START_HOURS, FULL_RANGE_RADIUS)
+    predictions, lower, upper = (np.empty(len(rows)) for _ in range(3))
+    with threadpool_limits(limits=1):
+        for tenant, indices in rows.groupby("user_key", dropna=False).indices.items():
+            model = models.get(tenant, cold_start)
+            predictions[indices] = predict_hours(model, rows.iloc[indices][list(INPUT_SCHEMA)])
+            lower[indices], upper[indices] = prediction_bounds(predictions[indices], model.radius_hours)
+    return predictions, lower, upper
+
+
+def evaluate(train, test, models: dict[str, TenantModel]) -> dict:
+    predictions, lower, upper = predict_offline(models, test)
     actual = test[TARGET].to_numpy()
     scores = {
         name: metrics(actual, estimate)
-        for name, estimate in {**baseline_predictions(train, test), winner: predictions}.items()
+        for name, estimate in {**baseline_predictions(train, test), TENANT_MODEL: predictions}.items()
     }
     user_mae = scores["per_user_mean"]["mae_hours"]
     return {
         "test_metrics": scores,
-        "test_mae_improvement": (user_mae - scores[winner]["mae_hours"]) / user_mae,
+        "test_mae_improvement": (user_mae - scores[TENANT_MODEL]["mae_hours"]) / user_mae,
         "test_by_client": {
             client: metrics(actual[indices], predictions[indices])
             for client, indices in test.groupby("client_key", sort=True).indices.items()
         },
         "interval": {
             "nominal_coverage": INTERVAL_LEVEL,
-            "radius_hours": radius,
             "test_coverage": float(np.mean((actual >= lower) & (actual <= upper))),
             "test_mean_width_hours": float(np.mean(upper - lower)),
         },
@@ -188,18 +260,24 @@ def _report(metadata: dict) -> str:
         "# COD-10 duration-model experiment",
         "",
         f"- Dataset: `{metadata['dataset_version']}`, {metadata['dataset_source']}.",
-        f"- Selected model: `{metadata['estimator']}` (`{metadata['version']}`).",
+        f"- Selected models: one per tenant (`{metadata['version']}`).",
         f"- Holdouts: validation from {metadata['split']['val_start']}; test from {metadata['split']['test_start']}.",
         "- Reproduce: `python ml/generate_data.py && python ml/train.py` with the locked ML environment.",
         "",
         f"## Expanding-window cross-validation ({CV_FOLDS} folds, training dates only)",
         "",
-        "| Candidate | CV MAE (h) | Best parameters |",
-        "|---|---:|---|",
-        *(
-            f"| `{name}` | {result['mae_hours']:.4f} | `{json.dumps(result['parameters'], sort_keys=True)}` |"
-            for name, result in metadata["cross_validation"].items()
-        ),
+        "| Tenant | Candidate | CV MAE (h) | Best parameters | Selected |",
+        "|---|---|---:|---|---|",
+    ]
+    for tenant, fit in metadata["tenants"].items():
+        winner = fit["estimator"]
+        if not fit["cross_validation"]:
+            lines.append(f"| `{tenant}` | `{winner}` | — | — | yes |")
+        for name, result in fit["cross_validation"].items():
+            selected = "yes" if name == winner else ""
+            params = json.dumps(result["parameters"], sort_keys=True)
+            lines.append(f"| `{tenant}` | `{name}` | {result['mae_hours']:.4f} | `{params}` | {selected} |")
+    lines += [
         "",
         "## Held-out test (COD-8 capped `hours`)",
         "",
@@ -207,8 +285,8 @@ def _report(metadata: dict) -> str:
         "",
         f"MAE improvement vs per-user mean: **{improvement:.2%}** (≥{MAE_IMPROVEMENT_TARGET:.0%} goal {status}).",
         "",
-        f"The {interval['nominal_coverage']:.0%} residual interval was calibrated on validation "
-        f"(radius {interval['radius_hours']:.2f}h before outward rounding and clipping). "
+        f"The {interval['nominal_coverage']:.0%} residual intervals were calibrated on each tenant's own validation "
+        "rows before outward rounding and clipping. "
         f"Observed test coverage: {interval['test_coverage']:.2%}; mean width {interval['test_mean_width_hours']:.2f}h.",
         "",
         "## Held-out test by client (selected model)",
@@ -220,17 +298,16 @@ def _report(metadata: dict) -> str:
 
 
 def run(seed: int, output_dir: Path, report: Path, *, dataset_dir: Path | None = None) -> Path:
-    config = BuildConfig(use_synthetic=True, seed=seed)
+    config = BuildConfig(use_synthetic=True, seed=seed, val_start=VALIDATION_START, test_start=TEST_START)
     if dataset_dir is not None:
         config.output_dir = dataset_dir
     dataset = build_dataset(config)
     card = json.loads((dataset / "data_card.json").read_text())
     train, validation, test = (pd.read_parquet(dataset / f"{name}.parquet") for name in ("train", "validation", "test"))
-    with threadpool_limits(limits=1):
-        winner, model, cross_validation = select_model(train, seed)
-        scores = evaluate(train, validation, test, winner, model)
+    models, evidence = fit_tenant_models(train, validation, seed)
+    scores = evaluate(train, test, models)
     artifact = io.BytesIO()
-    joblib.dump(model, artifact, compress=3)
+    joblib.dump(models, artifact, compress=3)
     model_bytes = artifact.getvalue()
     digest = hashlib.sha256(model_bytes).hexdigest()
     version = f"cod10-{digest[:12]}"
@@ -241,15 +318,15 @@ def run(seed: int, output_dir: Path, report: Path, *, dataset_dir: Path | None =
         "dataset_source": card["source"],
         "seed": seed,
         "split": card["split"],
-        "estimator": winner,
+        "estimator": TENANT_MODEL,
         "python": platform.python_version(),
         "sklearn": sklearn.__version__,
-        "feature_schema": {"inputs": INPUT_SCHEMA, "transformed": get_feature_names(model)},
+        "feature_schema": {"inputs": INPUT_SCHEMA},
         "feature_config": asdict(FEATURE_CONFIG),
         "target": TARGET,
         "target_transform": "log1p",
         "prediction_hours": {"min": MIN_HOURS, "max": MAX_HOURS, "step": STEP_HOURS},
-        "cross_validation": cross_validation,
+        "tenants": evidence,
         **scores,
     }
     output = output_dir / version

@@ -117,6 +117,12 @@ def test_validator_flags_extension_left_after_phone_redaction():
     assert build_scrubber([]).find("Call <PHONE> ext. 902 today") == ["<PHONE> ext. 902"]
 
 
+def test_standalone_extension_is_detected_and_scrubbed():
+    scrubber = build_scrubber([])
+    assert scrubber.find("ext 123") == ["ext 123"]
+    assert scrubber.scrub("ext 123") == "<PHONE>"
+
+
 @pytest.mark.parametrize(
     "text",
     [
