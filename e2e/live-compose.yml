@@ -1,0 +1,28 @@
+services:
+  backend:
+    build:
+      dockerfile: e2e/live-backend.Dockerfile
+    environment:
+      COD20_FIXTURE_KEY: ${COD20_FIXTURE_KEY:?generate an ephemeral fixture key}
+      NODE_ENV: test
+    command: ["node", "/app/e2e/live-backend.cjs"]
+    volumes:
+      - ./../../e2e/.cod20:/app/cod20-control:ro
+    ports:
+      - "127.0.0.1:3001:3001"
+    networks:
+      - ml-private
+      - qe-host
+    healthcheck:
+      interval: 2s
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+
+  ml-serving:
+    environment:
+      ML_RATE_LIMIT_PER_TENANT: "100000"
+      ML_INFERENCE_MAX_WORKERS: "10"
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+
+networks:
+  qe-host:

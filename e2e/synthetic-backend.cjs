@@ -19,7 +19,7 @@ initializeDatabase().then(() => {
   createApp({
     verifiedPredictionIdentity: syntheticIdentity,
     predictionsHandler: (_req, res) => res.status(503).json({ error: 'Unavailable' }),
-  }).listen(3001, 'localhost');
+  }).listen(Number(process.env.PORT || 3001), 'localhost');
 }).catch(() => {
   console.error('Failed to start synthetic test backend');
   process.exitCode = 1;
