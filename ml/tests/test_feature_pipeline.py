@@ -1,10 +1,12 @@
 import numpy as np
+import pandas as pd
 import pytest
 from sklearn.base import clone
 from sklearn.linear_model import Ridge
 from sklearn.model_selection import cross_val_score
 
 from timesheet_ml.data.build_dataset import BuildConfig, prepare
+from timesheet_ml.data.pseudonymize import PLACEHOLDERS
 from timesheet_ml.features import (
     FeatureConfig,
     build_feature_pipeline,
@@ -139,3 +141,94 @@ class TestFeaturePipelineOnCod8Contract:
         joblib.dump({"not": "a pipeline"}, bad_path)
         with pytest.raises(TypeError, match="Pipeline"):
             load_pipeline(bad_path)
+
+
+class TestQeRegressions:
+    def test_default_pipeline_history_invariance_and_chronology(self):
+        train_df = pd.DataFrame(
+            {
+                "description": [
+                    "Implement billing endpoint",
+                    "Review billing pull request",
+                    "Write billing unit tests",
+                    "Prepare budget report",
+                    "Triage support ticket",
+                ],
+                "client_key": ["client_a1", "client_a1", "client_a1", "client_b1", None],
+                "department": ["Engineering", "Engineering", "Engineering", "Finance", "Support"],
+                "date": ["2025-01-01", "2025-01-01", "2025-01-02", "2025-01-01", "2025-01-01"],
+                "weekday": [2, 2, 3, 2, 2],
+                "user_key": ["user_a", "user_a", "user_a", "user_b", None],
+            }
+        )
+        y_base = np.array([2.0, 6.0, 4.0, 8.0, 10.0])
+        holdout_df = pd.DataFrame(
+            {
+                "description": ["Fix billing bug", "Draft launch email", "Weekly status meeting"],
+                "client_key": ["client_a1", "client_c1", None],
+                "department": ["Engineering", "Marketing", "Unknown"],
+                "date": ["2025-02-01", "2025-02-01", None],
+                "user_key": ["user_a", "user_unseen", None],
+            }
+        )
+
+        pipe_base = build_feature_pipeline()
+        X_base = pipe_base.fit_transform(train_df, y_base).toarray()
+        X_holdout_base = pipe_base.transform(holdout_df).toarray()
+
+        # 1. Perturb each row's own target -> its own training row is bit-identical.
+        for idx in range(len(y_base)):
+            y_pert = y_base.copy()
+            y_pert[idx] += 8.0
+            X_pert = build_feature_pipeline().fit_transform(train_df, y_pert).toarray()
+            assert np.array_equal(X_pert[idx], X_base[idx])
+
+        # 2. Perturb user_a's same-day tie row (row 1) -> row 0 is bit-identical.
+        y_tie = y_base.copy()
+        y_tie[1] += 8.0
+        X_tie = build_feature_pipeline().fit_transform(train_df, y_tie).toarray()
+        assert np.array_equal(X_tie[0], X_base[0])
+
+        # 3. Perturb user_a's later day (row 2, Jan 2) -> both Jan 1 rows are bit-identical.
+        y_future = y_base.copy()
+        y_future[2] += 8.0
+        X_future = build_feature_pipeline().fit_transform(train_df, y_future).toarray()
+        assert np.array_equal(X_future[:2], X_base[:2])
+
+        # 4. Perturb tenant B (row 3) -> tenant A (train & holdout), unseen user, and missing user are bit-identical.
+        y_other = y_base.copy()
+        y_other[3] += 8.0
+        pipe_other = build_feature_pipeline()
+        X_other = pipe_other.fit_transform(train_df, y_other).toarray()
+        X_holdout_other = pipe_other.transform(holdout_df).toarray()
+        assert np.array_equal(X_other[:3], X_base[:3])
+        assert np.array_equal(X_other[4], X_base[4])
+        assert np.array_equal(X_holdout_other, X_holdout_base)
+
+    def test_all_empty_normalized_corpus_and_all_placeholder_serving(self, tmp_path):
+        empty_df = pd.DataFrame(
+            {
+                "description": pd.Series(["", "   ", "the and of", pd.NA], dtype="string"),
+                "client_key": ["client_a", "client_a", "client_b", "client_b"],
+                "department": ["Engineering", "Engineering", "Design", "Design"],
+                "date": ["2025-01-01", "2025-01-02", "2025-01-01", "2025-01-02"],
+                "user_key": ["user_a", "user_a", "user_b", "user_b"],
+            }
+        )
+        y = np.array([1.0, 2.0, 3.0, 4.0])
+
+        model_pipe = build_model_pipeline(Ridge(alpha=1.0)).fit(empty_df, y)
+        names = get_feature_names(model_pipe)
+        assert not any(n.startswith("text__") for n in names)
+
+        reloaded = load_pipeline(save_pipeline(model_pipe, tmp_path / "empty_corpus.joblib"))
+        all_placeholders = " ".join(PLACEHOLDERS)
+        preds = reloaded.predict(
+            [
+                {"description": all_placeholders, "user_key": "user_a"},
+                {"description": "q" * 995 + "<EMAIL>"},
+                {"description": pd.NA},
+            ]
+        )
+        assert preds.shape == (3,)
+        assert np.all(np.isfinite(preds))

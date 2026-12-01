@@ -75,9 +75,9 @@ serving_pipe = load_pipeline("artifacts/models/duration_pipeline.joblib")
 preds = serving_pipe.predict([{"description": "Fix COD-9 billing bug", "date": "2025-05-01"}])
 ```
 
-- **Text normalization (`TextNormalizer`)**: Unicode NFKC, control-char stripping, 1000-char max truncation, COD-8 PII placeholder preservation (`<EMAIL>`, `<NAME>`, ... → `tok_*`), ticket IDs (`COD-9`, `#166` → `tok_ticket`), numbers/dates (`tok_num`, keeping `v2`/`oauth2`), lowercasing, punctuation removal, and English stop words.
-- **Text vectorization**: Word TF-IDF (`(1, 2)`) + char-wb TF-IDF (`(3, 5)`), plus optional `SentenceEmbeddingTransformer` (`all-MiniLM-L6-v2`) when `FeatureConfig(use_embeddings=True)`.
-- **Auxiliary features**: tenant-scoped `client_key` one-hot, COD-8 allowlisted `department` one-hot, `weekday` one-hot (derived from `date` if omitted) + missing indicator, scaled description stats (chars, log chars, tokens, avg token length, has_ticket, has_number), and tenant-scoped `UserHistoricalMeanEncoder` (leave-one-out on train, empirical-Bayes smoothing toward global mean, fallback for unseen/missing users).
+- **Text normalization (`TextNormalizer`)**: Unicode NFKC, control-char stripping, `None`/`NaN`/`pd.NA`/`pd.NaT` → `""`, 1000-char max truncation (never slicing a COD-8 placeholder mid-token), COD-8 PII placeholder preservation (`<EMAIL>`, `<NAME>`, ... → `tok_*`), ticket IDs (`COD-9`, `#166` → `tok_ticket`), numbers/dates (`tok_num`, keeping `v2`/`oauth2`), lowercasing, punctuation removal, and English stop words.
+- **Text vectorization**: Word TF-IDF `(1, 2)` + char-wb TF-IDF `(3, 5)` via `SafeTfidfVectorizer` (explicit 0-column sparse fallback if an entire training corpus normalizes to empty), plus optional `SentenceEmbeddingTransformer` (`all-MiniLM-L6-v2`) when `FeatureConfig(use_embeddings=True)` (`sentence-transformers` is intentionally outside the default hashed lockfile and imported lazily only when enabled).
+- **Auxiliary features**: tenant-scoped `client_key` one-hot, COD-8 allowlisted `department` one-hot, `weekday` one-hot (derived from `date` if omitted) + missing indicator, scaled description stats (chars, log chars, tokens, avg token length, has_ticket, has_number), and strictly-chronological, tenant-scoped `UserHistoricalMeanEncoder` (aggregates only strictly earlier training days `train_date < date` per `user_key`, excluding same-day ties and future rows; uses a target-independent constant `prior`, default `0.0`, with zero cross-tenant pooling; frozen training history on validation/test/serving).
 
 ## Tests
 

@@ -8,8 +8,9 @@ from typing import Callable, Iterable, Optional
 
 import numpy as np
 import pandas as pd
+from scipy import sparse
 from sklearn.base import BaseEstimator, TransformerMixin
-from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 
 from ..data.pseudonymize import PLACEHOLDERS
 
@@ -18,6 +19,8 @@ DEFAULT_EMBEDDING_MODEL = "all-MiniLM-L6-v2"
 STOP_WORDS: frozenset[str] = frozenset(ENGLISH_STOP_WORDS)
 
 # Preserve COD-8 PII placeholders (<EMAIL>, <NAME>, ...) as lowercase word tokens before punctuation removal.
+_PLACEHOLDERS_UPPER = tuple(p.upper() for p in PLACEHOLDERS)
+_MAX_PLACEHOLDER_LEN = max(len(p) for p in _PLACEHOLDERS_UPPER)
 _PII_PLACEHOLDERS = tuple(
     (re.compile(re.escape(p), re.IGNORECASE), f" tok_{p.strip('<>').lower()} ") for p in PLACEHOLDERS
 )
@@ -33,19 +36,47 @@ _NON_WORD = re.compile(r"[^\w\s]", re.UNICODE)
 _WHITESPACE = re.compile(r"\s+")
 
 
+def is_missing(value) -> bool:
+    """Return True for None, NaN, pd.NA, pd.NaT and numpy scalar missing values."""
+    if value is None or value is pd.NA or value is pd.NaT:
+        return True
+    if isinstance(value, (str, bytes)):
+        return False
+    try:
+        res = pd.isna(value)
+        return bool(res) if isinstance(res, (bool, np.bool_)) else False
+    except (TypeError, ValueError):
+        return False
+
+
+def _truncate_without_partial_placeholder(text: str, max_chars: Optional[int]) -> str:
+    """Truncate ``text`` to ``max_chars`` without emitting a sliced COD-8 placeholder."""
+    if max_chars is None or max_chars < 0 or len(text) <= max_chars:
+        return text
+    cut = text[:max_chars]
+    search_start = max(0, max_chars - _MAX_PLACEHOLDER_LEN + 1)
+    lt_idx = cut.rfind("<", search_start)
+    if lt_idx != -1:
+        tail = cut[lt_idx:].upper()
+        for placeholder in _PLACEHOLDERS_UPPER:
+            if (
+                len(tail) < len(placeholder)
+                and placeholder.startswith(tail)
+                and text[lt_idx : lt_idx + len(placeholder)].upper() == placeholder
+            ):
+                return cut[:lt_idx]
+    return cut
+
+
 def coerce_description(value, max_chars: int = MAX_DESCRIPTION_CHARS) -> str:
     """Coerce any input value to a Unicode-normalized string bounded by ``max_chars``."""
-    if value is None or (isinstance(value, float) and pd.isna(value)):
+    if is_missing(value):
         return ""
-    text = str(value)
-    if max_chars is not None and max_chars >= 0 and len(text) > max_chars:
-        text = text[:max_chars]
+    text = _truncate_without_partial_placeholder(str(value), max_chars)
     text = unicodedata.normalize("NFKC", text)
     # Strip control and format characters (e.g. zero-width space, BOM) while keeping whitespace.
     text = "".join(" " if unicodedata.category(ch) in ("Cc", "Cf") else ch for ch in text)
-    if max_chars is not None and max_chars >= 0 and len(text) > max_chars:
-        text = text[:max_chars]
-    return text
+    return _truncate_without_partial_placeholder(text, max_chars)
 
 
 def has_ticket_id(text: str) -> bool:
@@ -67,8 +98,9 @@ def normalize_description(
     """Normalize a task description for TF-IDF / embedding extraction.
 
     Steps:
-    1. Handle None/NaN, Unicode NFKC normalization, strip control/format chars, clamp to ``max_chars``.
-    2. Preserve COD-8 PII placeholders (``<EMAIL>``, etc.) as ``tok_*`` tokens.
+    1. Handle None/NaN/pd.NA, truncate to ``max_chars`` without slicing placeholders,
+       Unicode NFKC normalize, and strip control/format chars.
+    2. Preserve COD-8 PII placeholders (``<EMAIL>``, ``<NAME>``, ...) as ``tok_*`` tokens.
     3. Replace ticket IDs (``COD-9``, ``#166``) with ``tok_ticket``.
     4. Replace ISO dates and standalone numbers with ``tok_num``.
     5. Lowercase, strip punctuation/symbols, collapse whitespace.
@@ -144,12 +176,57 @@ class TextNormalizer(BaseEstimator, TransformerMixin):
         return np.asarray(input_features, dtype=object)
 
 
+class SafeTfidfVectorizer(TfidfVectorizer):
+    """``TfidfVectorizer`` with an explicit 0-column fallback on an all-empty corpus.
+
+    When every training document normalizes to empty (e.g., all stop words or blanks),
+    emits a ``(n_samples, 0)`` sparse matrix instead of raising sklearn's empty-vocabulary
+    error so auxiliary features remain usable.
+    """
+
+    def fit(self, raw_documents, y=None):
+        docs = list(raw_documents)
+        try:
+            super().fit(docs, y=y)
+            self.empty_vocabulary_ = False
+        except ValueError as exc:
+            if "empty vocabulary" not in str(exc):
+                raise
+            self.empty_vocabulary_ = True
+            self.vocabulary_ = {}
+        return self
+
+    def fit_transform(self, raw_documents, y=None):
+        docs = list(raw_documents)
+        try:
+            out = super().fit_transform(docs, y=y)
+            self.empty_vocabulary_ = False
+            return out
+        except ValueError as exc:
+            if "empty vocabulary" not in str(exc):
+                raise
+            self.empty_vocabulary_ = True
+            self.vocabulary_ = {}
+            return sparse.csr_matrix((len(docs), 0), dtype=np.float64)
+
+    def transform(self, raw_documents):
+        docs = list(raw_documents)
+        if getattr(self, "empty_vocabulary_", False):
+            return sparse.csr_matrix((len(docs), 0), dtype=np.float64)
+        return super().transform(docs)
+
+    def get_feature_names_out(self, input_features=None):
+        if getattr(self, "empty_vocabulary_", False):
+            return np.asarray([], dtype=object)
+        return super().get_feature_names_out(input_features)
+
+
 class SentenceEmbeddingTransformer(BaseEstimator, TransformerMixin):
     """Optional dense sentence-embedding transformer (e.g. ``all-MiniLM-L6-v2``).
 
-    ``sentence-transformers`` is imported lazily so baseline TF-IDF pipelines do not
-    require PyTorch. Pass ``encoder`` (a callable mapping ``list[str] -> np.ndarray``)
-    for unit tests or custom embedding backends.
+    ``sentence-transformers`` is intentionally outside the default hashed lockfile and
+    imported lazily only when ``FeatureConfig(use_embeddings=True)``. Pass ``encoder``
+    (a callable mapping ``list[str] -> np.ndarray``) for unit tests or custom backends.
     """
 
     def __init__(
@@ -202,7 +279,7 @@ class SentenceEmbeddingTransformer(BaseEstimator, TransformerMixin):
         return self
 
     def transform(self, X) -> np.ndarray:
-        texts = ["" if t is None else str(t) for t in _extract_texts(X)]
+        texts = ["" if is_missing(t) else str(t) for t in _extract_texts(X)]
         if not texts:
             dim = getattr(self, "n_features_out_", 0)
             return np.empty((0, dim), dtype=np.float32)

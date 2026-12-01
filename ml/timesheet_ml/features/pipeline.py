@@ -9,7 +9,6 @@ from typing import Callable, Iterable, Optional
 import joblib
 import numpy as np
 from sklearn.compose import ColumnTransformer
-from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.pipeline import FeatureUnion, Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
@@ -23,6 +22,7 @@ from .auxiliary import (
 from .text import (
     DEFAULT_EMBEDDING_MODEL,
     MAX_DESCRIPTION_CHARS,
+    SafeTfidfVectorizer,
     SentenceEmbeddingTransformer,
     TextNormalizer,
 )
@@ -45,8 +45,8 @@ class FeatureConfig:
     use_embeddings: bool = False
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
     embedding_batch_size: int = 32
-    user_mean_smoothing: float = 5.0
-    user_mean_leave_one_out: bool = True
+    user_mean_smoothing: float = 0.0
+    user_mean_prior: float = 0.0
 
 
 def build_feature_pipeline(
@@ -63,7 +63,7 @@ def build_feature_pipeline(
     text_branches: list[tuple[str, object]] = [
         (
             "word_tfidf",
-            TfidfVectorizer(
+            SafeTfidfVectorizer(
                 analyzer="word",
                 ngram_range=cfg.word_ngram_range,
                 min_df=cfg.word_min_df,
@@ -75,7 +75,7 @@ def build_feature_pipeline(
         ),
         (
             "char_tfidf",
-            TfidfVectorizer(
+            SafeTfidfVectorizer(
                 analyzer="char_wb",
                 ngram_range=cfg.char_ngram_range,
                 min_df=cfg.char_min_df,
@@ -132,9 +132,9 @@ def build_feature_pipeline(
                 "user_history",
                 UserHistoricalMeanEncoder(
                     smoothing=cfg.user_mean_smoothing,
-                    leave_one_out=cfg.user_mean_leave_one_out,
+                    prior=cfg.user_mean_prior,
                 ),
-                ["user_key"],
+                ["user_key", "date"],
             ),
         ],
         remainder="drop",

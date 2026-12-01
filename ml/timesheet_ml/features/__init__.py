@@ -21,9 +21,11 @@ from .text import (
     DEFAULT_EMBEDDING_MODEL,
     MAX_DESCRIPTION_CHARS,
     STOP_WORDS,
+    SafeTfidfVectorizer,
     SentenceEmbeddingTransformer,
     TextNormalizer,
     coerce_description,
+    is_missing,
     normalize_description,
 )
 
@@ -37,6 +39,7 @@ __all__ = [
     "MISSING_TOKEN",
     "SORTED_DEPARTMENTS",
     "STOP_WORDS",
+    "SafeTfidfVectorizer",
     "SentenceEmbeddingTransformer",
     "TextNormalizer",
     "UserHistoricalMeanEncoder",
@@ -45,6 +48,7 @@ __all__ = [
     "build_model_pipeline",
     "coerce_description",
     "get_feature_names",
+    "is_missing",
     "load_pipeline",
     "normalize_description",
     "save_pipeline",

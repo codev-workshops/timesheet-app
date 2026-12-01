@@ -6,6 +6,7 @@ import pytest
 from timesheet_ml.data.pseudonymize import PLACEHOLDERS
 from timesheet_ml.features.text import (
     MAX_DESCRIPTION_CHARS,
+    SafeTfidfVectorizer,
     SentenceEmbeddingTransformer,
     TextNormalizer,
     coerce_description,
@@ -14,9 +15,35 @@ from timesheet_ml.features.text import (
 
 
 class TestNormalizeDescription:
-    @pytest.mark.parametrize("raw", ["", None, float("nan"), "   \t\n  ", "!!! --- ??? ..."])
-    def test_empty_and_punctuation_only(self, raw):
+    @pytest.mark.parametrize("raw", ["", None, float("nan"), pd.NA, pd.NaT, "   \t\n  ", "!!! --- ??? ..."])
+    def test_empty_nulls_and_punctuation_only(self, raw):
         assert normalize_description(raw) == ""
+
+    def test_pandas_nullable_string_series_with_pd_na(self):
+        series = pd.Series(["Fix COD-9 bug", pd.NA, None, "Review API"], dtype="string")
+        out = TextNormalizer().fit_transform(series)
+        assert out == ["fix tok_ticket bug", "", "", "review api"]
+
+    def test_placeholder_straddling_1000_char_cutoff_does_not_emit_fragment(self):
+        # 995 'q's + '<EMAIL>' (len 1002): must not emit 'emai'
+        cut_email = "q" * 995 + "<EMAIL>"
+        out = normalize_description(cut_email)
+        assert out == "q" * 995
+        assert "emai" not in out
+
+        # Every COD-8 placeholder cut mid-token at the 1000-char boundary is cleanly dropped.
+        for placeholder in PLACEHOLDERS:
+            prefix_len = MAX_DESCRIPTION_CHARS - (len(placeholder) - 2)
+            out_p = normalize_description("q" * prefix_len + placeholder)
+            assert out_p == "q" * prefix_len
+
+        # Complete placeholder fitting at or before char 1000 is preserved as tok_*.
+        exact_fit = "q" * (MAX_DESCRIPTION_CHARS - len("<EMAIL>")) + "<EMAIL>"
+        assert len(exact_fit) == MAX_DESCRIPTION_CHARS
+        assert normalize_description(exact_fit) == ("q" * (MAX_DESCRIPTION_CHARS - len("<EMAIL>")) + " tok_email")
+
+        before_cut = "q" * 990 + " <EMAIL> trailing words past cutoff"
+        assert "tok_email" in normalize_description(before_cut).split()
 
     def test_stop_words_only_becomes_empty(self):
         assert normalize_description("the and of to in for with on at") == ""
@@ -108,6 +135,16 @@ class TestTextNormalizer:
         norm = TextNormalizer().fit(["hello"])
         assert list(norm.get_feature_names_out()) == ["description"]
         assert list(norm.get_feature_names_out(["custom"])) == ["custom"]
+
+
+class TestSafeTfidfVectorizer:
+    def test_all_empty_corpus_falls_back_to_zero_columns(self):
+        vec = SafeTfidfVectorizer(analyzer="word", lowercase=False)
+        X_train = vec.fit_transform(["", "", ""])
+        assert X_train.shape == (3, 0)
+        assert list(vec.get_feature_names_out()) == []
+        X_test = vec.transform(["fix billing bug", ""])
+        assert X_test.shape == (2, 0)
 
 
 class TestSentenceEmbeddingTransformer:
