@@ -1,6 +1,7 @@
 # ml-service runs by default:      docker compose -f docker/docker-compose.yml up --build
 # Full stack (seeded with synthetic data):
 #   docker compose -f docker/docker-compose.yml --profile full up --build
+#   Reset seeded data: add `down -v`.
 #   frontend http://localhost:8080 · backend http://localhost:3001 · ml-service http://localhost:8000
 name: timesheet
 
@@ -10,7 +11,7 @@ services:
       context: ..
       dockerfile: ml-service/Dockerfile
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
 
   db:
     profiles: ["full"]
@@ -29,10 +30,11 @@ services:
       DATABASE_PATH: /data/timesheet.db
       ML_SERVICE_URL: http://ml-service:8000
       FRONTEND_URL: http://localhost:8080
+      TRUST_PROXY: "1"
     volumes:
       - sqlite-data:/data
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
     depends_on:
       db:
         condition: service_completed_successfully
@@ -45,7 +47,7 @@ services:
       context: ..
       dockerfile: docker/frontend.Dockerfile
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     depends_on:
       backend:
         condition: service_healthy

@@ -23,6 +23,11 @@ app.use(cors({
   credentials: true
 }));
 
+// Behind a reverse proxy (docker-compose `full` profile), rate-limit by the forwarded client IP
+if (process.env.TRUST_PROXY) {
+  app.set('trust proxy', Number(process.env.TRUST_PROXY));
+}
+
 // Rate limiting
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
