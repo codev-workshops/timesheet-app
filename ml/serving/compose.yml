@@ -13,7 +13,8 @@ services:
       TIMESHEET_ML_PSEUDONYM_KEY: ${TIMESHEET_ML_PSEUDONYM_KEY:?set TIMESHEET_ML_PSEUDONYM_KEY}
       ML_MODEL_ROOT: /app/models
       ML_MODEL_DIR: ""
-      ML_MODEL_SHA256: ${ML_MODEL_SHA256:-01f21ac1f5b47dc3e7757e5ae2eb89c685f166ba8e919c72b6c963eb1a8c3aa1}
+      # Trusted bundle pin of the approved cod10-01f21ac1f5b4 release (both files, AC-4).
+      ML_MODEL_SHA256: ${ML_MODEL_SHA256:-42d873f72d734b0c4744fde4e76ba7da4ed8c4c05043172d42fb3c1dfaf63480}
     volumes:
       - type: bind
         source: ${ML_MODEL_HOST_DIR:-../models/cod10-01f21ac1f5b4}

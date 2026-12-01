@@ -13,7 +13,7 @@ Routes: `POST /predict`, `GET /health`, `GET /model-info`. Docs routes are off u
 | `TIMESHEET_ML_PSEUDONYM_KEY` | — | Required, no fallback; missing → 503 `pseudonym_misconfigured` |
 | `ML_MODEL_ROOT` | `/app/models` | Read-only mount |
 | `ML_MODEL_DIR` | `""` (the root) | Must resolve inside `ML_MODEL_ROOT` |
-| `ML_MODEL_SHA256` | — | Must match `model.joblib` and `metadata.json` before `joblib.load` |
+| `ML_MODEL_SHA256` | — | Bundle pin from promotion config: `SHA256("timesheet-ml-bundle-v1\0" ‖ SHA256(model.joblib) ‖ SHA256(metadata.json))`, checked before metadata is parsed or `joblib.load` |
 | `ML_RATE_LIMIT_PER_TENANT` / `ML_RATE_LIMIT_AUTH_FAIL_PER_IP` | 60 / 20 | Per fixed 60 s window |
 | `ML_INFERENCE_MAX_WORKERS` / `ML_INFERENCE_TIMEOUT_MS` | 2 / 1000 | Full pool or deadline → 503 `timeout` |
 
@@ -27,6 +27,7 @@ python -m venv .venv-serving && .venv-serving/bin/pip install --require-hashes -
 PYTHONPATH=.:serving .venv-serving/bin/python serving/scripts/latency.py          # AC-10, p95 < 100 ms
 PYTHONPATH=.:serving .venv-serving/bin/python -m timesheet_serving.contract       # regenerate openapi.json
 bash serving/scripts/compose_smoke.sh                                             # T38 Compose harness
+PYTHONPATH=.:serving .venv-serving/bin/python -m timesheet_serving.artifact models/cod10-01f21ac1f5b4  # bundle pin (promotion only)
 ```
 
 Re-lock after changing `serving/requirements.txt`:

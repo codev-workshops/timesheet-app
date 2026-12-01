@@ -265,7 +265,7 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
         meta = state.model.metadata
         return {
             "model_version": meta["version"],
-            "checksum": meta["artifact_sha256"],
+            "checksum": state.model.checksum,
             "input_schema": dict(meta["feature_schema"]["inputs"]),
             "interval_level": state.model.interval_level,
             "library_versions": {"python": str(meta["python"]), "sklearn": str(meta["sklearn"])},

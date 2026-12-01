@@ -12,7 +12,9 @@ probe() {
 cleanup() { compose down -v --remove-orphans >/dev/null 2>&1 || true; rm -rf "${EMPTY_DIR:-}"; }
 trap cleanup EXIT
 
-compose up -d --build --wait --wait-timeout 180 ml-serving
+# Image builds download native prebuilts (backend sqlite3); retry transient download failures.
+for attempt in 1 2 3; do compose build && break; [ "$attempt" = 3 ] && exit 1; sleep 15; done
+compose up -d --wait --wait-timeout 180 ml-serving
 compose up -d backend
 uid=$(compose exec -T ml-serving id -u)
 echo "ml-serving uid=$uid"; [ "$uid" != "0" ]

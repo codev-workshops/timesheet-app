@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import serving_stubs
-from conftest import PINNED_META, A, B, auth, body, const, tenant_key
+from conftest import A, B, auth, body, const, pin, tenant_key
 
 from timesheet_ml import training
 from timesheet_ml.data.build_dataset import BuildConfig, build_dataset
@@ -60,21 +60,17 @@ def test_t9_cross_tenant_training_mutation_leaves_served_predictions_byte_identi
         "mutated_a_client",
     ]
     train.to_parquet(mutated / "train.parquet", index=False)
+    # Retrain both bundles on this machine: COD-10 training is deterministic per platform, not across CPUs.
+    monkeypatch.setattr(training, "build_dataset", lambda _config: original)
+    original_dir = training.run(42, tmp_path / "original_models", tmp_path / "ORIGINAL.md")
     monkeypatch.setattr(training, "build_dataset", lambda _config: mutated)
     version_dir = training.run(42, tmp_path / "models", tmp_path / "REPORT.md")
-    mutated_meta = json.loads((version_dir / "metadata.json").read_text())
-    assert mutated_meta["artifact_sha256"] != PINNED_META["artifact_sha256"]
+    assert version_dir.name != original_dir.name
 
-    pinned = serve(
-        model_root=str(training.__file__).rsplit("/timesheet_ml/", 1)[0] + "/models",
-        model_dir="cod10-01f21ac1f5b4",
-        model_sha256=PINNED_META["artifact_sha256"],
-    )
-    remutated = serve(
-        model_root=str(tmp_path / "models"), model_dir=version_dir.name, model_sha256=mutated_meta["artifact_sha256"]
-    )
-    assert pinned.get("/health").json()["model_version"] == PINNED_META["version"]
-    assert remutated.get("/health").json()["model_version"] == mutated_meta["version"]
+    pinned = serve(model_root=str(original_dir.parent), model_dir=original_dir.name, model_sha256=pin(original_dir))
+    remutated = serve(model_root=str(version_dir.parent), model_dir=version_dir.name, model_sha256=pin(version_dir))
+    assert pinned.get("/health").json()["model_version"] == original_dir.name
+    assert remutated.get("/health").json()["model_version"] == version_dir.name
 
     assert _canonical(pinned, BOB) == _canonical(remutated, BOB)
     assert _canonical(pinned, ALICE) != _canonical(remutated, ALICE)  # positive control

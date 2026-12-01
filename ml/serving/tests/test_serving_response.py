@@ -8,7 +8,7 @@ import uuid
 import numpy as np
 import pytest
 import serving_stubs
-from conftest import PINNED_META, SECRET, A, B, auth, body, const, make_token, tenant_key
+from conftest import PINNED_BUNDLE_SHA256, PINNED_META, SECRET, A, B, auth, body, const, make_token, tenant_key
 from timesheet_serving.app import create_app
 from timesheet_serving.config import Settings
 
@@ -24,7 +24,7 @@ def quarter(value):
 
 
 def test_t28_random_valid_requests_respect_units(serve, pinned_root):
-    client = serve(model_sha256=PINNED_META["artifact_sha256"], rate_limit_per_tenant=1000)
+    client = serve(model_sha256=PINNED_BUNDLE_SHA256, rate_limit_per_tenant=1000)
     rng = random.Random(28)
     words = ["fix", "login", "meeting", "review", "deploy", "api", "report", "design", "bug", "docs", "client"]
     for _ in range(200):
@@ -111,18 +111,18 @@ def _strings(value):
 
 
 def test_t35_model_info_requires_auth(serve, pinned_root):
-    client = serve(model_sha256=PINNED_META["artifact_sha256"])
+    client = serve(model_sha256=PINNED_BUNDLE_SHA256)
     assert client.get("/model-info").status_code == 401
 
 
 def test_t35_model_info_exposes_only_mapped_metadata(serve, pinned_root):
-    client = serve(model_sha256=PINNED_META["artifact_sha256"])
+    client = serve(model_sha256=PINNED_BUNDLE_SHA256)
     response = client.get("/model-info", headers=auth(SUBJECTS[0]))
     assert response.status_code == 200
     data = response.json()
     assert data == {
         "model_version": PINNED_META["version"],
-        "checksum": PINNED_META["artifact_sha256"],
+        "checksum": PINNED_BUNDLE_SHA256,
         "input_schema": PINNED_META["feature_schema"]["inputs"],
         "interval_level": PINNED_META["interval"]["nominal_coverage"],
         "library_versions": {"python": PINNED_META["python"], "sklearn": PINNED_META["sklearn"]},

@@ -26,6 +26,7 @@ from timesheet_ml.data.pseudonymize import SYNTHETIC_DEV_KEY
 
 ML_ROOT = Path(__file__).resolve().parents[2]
 MODEL_VERSION = "cod10-01f21ac1f5b4"
+BUNDLE_SHA256 = "42d873f72d734b0c4744fde4e76ba7da4ed8c4c05043172d42fb3c1dfaf63480"
 SUBJECTS = ("alice.smith@example.com", "bob.garcia@example.com", "carol.brown@example.com")
 WORDS = "fix login bug review meeting deploy api report design docs client sprint planning migration test".split()
 FIXED_DATE = "2026-12-01"
@@ -47,14 +48,13 @@ def _token(sub: str, secret: str) -> str:
 
 
 async def run_benchmark(requests: int = 1000, warmup: int = 50, seed: int = 37) -> dict:
-    metadata = json.loads((ML_ROOT / "models" / MODEL_VERSION / "metadata.json").read_text())
     secret = secrets.token_hex(32)
     settings = Settings(
         jwt_secret=secret,
         pseudonym_key=SYNTHETIC_DEV_KEY,
         model_root=str(ML_ROOT / "models"),
         model_dir=MODEL_VERSION,
-        model_sha256=os.environ.get("ML_MODEL_SHA256", metadata["artifact_sha256"]),
+        model_sha256=os.environ.get("ML_MODEL_SHA256", BUNDLE_SHA256),
         rate_limit_per_tenant=10 * (requests + warmup),
     )
     app = create_app(settings)

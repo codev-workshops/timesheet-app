@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import serving_stubs  # noqa: E402
 from timesheet_serving.app import create_app  # noqa: E402
+from timesheet_serving.artifact import bundle_sha256  # noqa: E402
 from timesheet_serving.config import Settings  # noqa: E402
 
 from timesheet_ml.data.pseudonymize import SYNTHETIC_DEV_KEY, Pseudonymizer  # noqa: E402
@@ -22,6 +23,8 @@ from timesheet_ml.training import TenantModel  # noqa: E402
 ML_ROOT = Path(__file__).resolve().parents[2]
 PINNED_DIR = ML_ROOT / "models" / "cod10-01f21ac1f5b4"
 PINNED_META = json.loads((PINNED_DIR / "metadata.json").read_text())
+# Trusted promotion pin for the approved COD-10 release: SHA256 over both files (AC-4).
+PINNED_BUNDLE_SHA256 = "42d873f72d734b0c4744fde4e76ba7da4ed8c4c05043172d42fb3c1dfaf63480"
 SECRET = "s" * 40
 NOW = 1_800_000_000.0
 A, B = "a@x.com", "b@x.com"
@@ -57,7 +60,11 @@ def write_bundle(directory: Path, models, **metadata_overrides) -> str:
     metadata = {**PINNED_META, "artifact_sha256": digest, "version": f"cod10-{digest[:12]}"}
     metadata.update(metadata_overrides)
     (directory / "metadata.json").write_text(json.dumps(metadata))
-    return digest
+    return pin(directory)
+
+
+def pin(directory: Path) -> str:
+    return bundle_sha256((directory / "model.joblib").read_bytes(), (directory / "metadata.json").read_bytes())
 
 
 def const(value: float, radius: float = 0.5, name: str = "const") -> TenantModel:
