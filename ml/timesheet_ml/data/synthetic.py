@@ -67,6 +67,8 @@ COMPANIES = [
 
 FIRST_NAMES = ["alice", "bob", "carol", "dave", "erin", "frank", "grace", "heidi", "ivan", "judy"]
 LAST_NAMES = ["smith", "jones", "lee", "garcia", "khan", "nguyen", "brown", "silva", "patel", "kim"]
+# People who are not users (customer contacts), so only the allowlist rule can catch them.
+OUTSIDE_NAMES = ["Jane Synthetic", "Omar Testperson", "Mei Placeholder", "Lars Fakename"]
 SHORT_NOISE = ["wip", "misc", "stuff", "meeting", "tbd"]
 
 
@@ -133,11 +135,14 @@ def generate(config: SyntheticConfig = SyntheticConfig()) -> tuple[pd.DataFrame,
                 elif roll < config.empty_rate + config.short_rate:
                     description = SHORT_NOISE[int(rng.integers(len(SHORT_NOISE)))]
                 elif roll < config.empty_rate + config.short_rate + config.pii_rate:
-                    variant = int(rng.integers(3))
+                    variant = int(rng.integers(4))
                     if variant == 0:
                         description = f"{description} for {client['name']}, cc {user}"
                     elif variant == 1:
                         description = f"{description} with {_full_name(users, rng)}"
+                    elif variant == 3:
+                        contact = OUTSIDE_NAMES[int(rng.integers(len(OUTSIDE_NAMES)))]
+                        description = f"{description}, ping {contact} on +1555{int(rng.integers(1000000, 9999999))}"
                     else:
                         description = f"{description}, call Dr. {LAST_NAMES[int(rng.integers(10))].title()} at 555-201-{int(rng.integers(1000, 9999))}"
                 if rng.random() < config.outlier_rate:
@@ -157,7 +162,7 @@ def generate(config: SyntheticConfig = SyntheticConfig()) -> tuple[pd.DataFrame,
                     entries.append({**entries[-1], "id": len(entries) + 1})
 
     clients = clients.drop(columns="task_area")
-    work_entries = pd.DataFrame(entries)
+    work_entries = pd.DataFrame(entries, columns=["id", "client_id", "user_email", "hours", "description", "date"])
     # Mimic node-sqlite3, which stores JS Date objects as epoch milliseconds.
     as_epoch = rng.random(len(work_entries)) < 0.2
     work_entries["date"] = [
@@ -171,7 +176,12 @@ def to_identifiers(clients: pd.DataFrame) -> pd.DataFrame:
     """Same shape :func:`extract.extract_identifiers` returns."""
     email = clients["email"] if "email" in clients else pd.Series([None] * len(clients))
     return pd.DataFrame(
-        {"client_name": clients["name"], "client_email": email.to_numpy(), "user_email": clients["user_email"]}
+        {
+            "client_id": clients["id"],
+            "client_name": clients["name"],
+            "client_email": email.to_numpy(),
+            "user_email": clients["user_email"],
+        }
     )
 
 

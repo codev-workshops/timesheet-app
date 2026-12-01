@@ -30,10 +30,11 @@ from .extract import extract, extract_identifiers, is_synthetic_source
 from .pseudonymize import KEY_ENV_VAR, SYNTHETIC_DEV_KEY, Pseudonymizer, build_scrubber
 from .split import SPLITS, time_split
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 LIMITATIONS = [
-    "Person names are scrubbed only when they match a user's or client contact's email local part, "
-    "the --person-names-file denylist, or an honorific (Dr. X); other names in free text are not detected.",
+    "Capitalized words outside the versioned allowlist (allowed_words.txt) become <NAME>, so some ordinary "
+    "words are over-redacted; lowercase names are caught only when they match a user's or client contact's "
+    "email local part, the --person-names-file denylist, or a client name known up to that split.",
     "Department text is reduced to an allowlist of categories; any other value is exported as 'Other'.",
     "Real-data export is disabled pending the COD-19 privacy review (minimization, tenant partitioning, "
     "access, retention); all published versions are synthetic.",
@@ -126,6 +127,31 @@ def _resolve_key(config: BuildConfig) -> str:
     raise ValueError(f"Set {KEY_ENV_VAR} to pseudonymize real data (unkeyed hashes of emails are reversible)")
 
 
+def _split_scrubbers(df: pd.DataFrame, identifiers: pd.DataFrame, person_names: Sequence[str]) -> dict:
+    """One scrubber per split, fit only on that split and earlier ones.
+
+    Training text must not depend on clients or users that first appear in
+    validation/test, so each split's vocabulary is the identifiers of the clients
+    with entries up to that split (test also gets every client in scope).
+    Names outside a vocabulary are still caught by the allowlist rule.
+    """
+    scrubbers = {}
+    for i, name in enumerate(SPLITS):
+        if name == SPLITS[-1]:
+            ids = identifiers
+        else:
+            seen = df[df["split"].isin(SPLITS[: i + 1])]
+            pairs = set(zip(seen["client_id"], seen["user_email"].str.lower()))
+            keep = [(c, str(u).lower()) in pairs for c, u in zip(identifiers["client_id"], identifiers["user_email"])]
+            ids = identifiers[keep]
+        names = pd.concat([ids["client_name"], df.loc[df["split"].isin(SPLITS[: i + 1]), "client_name"]])
+        emails = pd.concat(
+            [ids["user_email"], ids["client_email"], df.loc[df["split"].isin(SPLITS[: i + 1]), "user_email"]]
+        )
+        scrubbers[name] = build_scrubber(names.dropna().astype(str), emails.dropna().astype(str), person_names)
+    return scrubbers
+
+
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -149,13 +175,9 @@ def prepare(config: BuildConfig) -> tuple[pd.DataFrame, dict]:
     if df.empty:
         raise ValueError("No rows left after cleaning")
 
-    # Vocabulary comes from the clients table, not from entry rows, so adding or
-    # filtering entries (e.g. new test-period rows) never changes another row's text.
-    scrubber = build_scrubber(
-        identifiers["client_name"].dropna().astype(str),
-        pd.concat([identifiers["user_email"], identifiers["client_email"]]).dropna().astype(str),
-        config.person_names,
-    )
+    labels, split_info = time_split(df, config.val_frac, config.test_frac, config.val_start, config.test_start)
+    df = df.assign(split=labels)
+    scrubbers = _split_scrubbers(df, identifiers, config.person_names)
     out = pd.DataFrame(
         {
             "record_id": df["entry_id"].map(pseudo.record),
@@ -164,12 +186,12 @@ def prepare(config: BuildConfig) -> tuple[pd.DataFrame, dict]:
             "client_key": [pseudo.client(u, c) for u, c in zip(df["user_email"], df["client_id"])],
             "department": df["department"],
             "weekday": pd.to_datetime(df["date"]).dt.weekday,
-            "description": df["description"].map(scrubber.scrub),
+            "description": [scrubbers[sp].scrub(t) for sp, t in zip(df["split"], df["description"])],
             "hours_raw": df["hours"].astype(float).round(2),
         }
     )
 
-    out["split"], split_info = time_split(out, config.val_frac, config.test_frac, config.val_start, config.test_start)
+    out["split"] = df["split"]
     # Fit the cap on training rows only so validation/test don't influence it.
     hours_cap = round(
         float(out.loc[out["split"] == "train", "hours_raw"].quantile(config.cleaning.outlier_quantile)), 2
@@ -183,7 +205,7 @@ def prepare(config: BuildConfig) -> tuple[pd.DataFrame, dict]:
     out = out[list(COLUMNS)].sort_values(["date", "user_key", "client_key", "record_id"], kind="mergesort")
     out = out.reset_index(drop=True)
 
-    leaks = [hit for text in out["description"] for hit in scrubber.find(text)]
+    leaks = [hit for sp, text in zip(out["split"], out["description"]) for hit in scrubbers[sp].find(text)]
     if leaks:
         raise RuntimeError(f"PII check failed: {len(leaks)} identifiers remain in descriptions")
     if not set(out["department"]) <= EXPORTED_DEPARTMENTS:
@@ -216,7 +238,8 @@ def prepare(config: BuildConfig) -> tuple[pd.DataFrame, dict]:
             "department": "allowlisted categories only",
             "departments_mapped_to_other": int((out["department"] == "Other").sum()),
             "person_name_detection": "known users and denylist only; other people's names are not detected",
-            "scrub_vocabulary": "all client names/emails and users in scope, independent of the split",
+            "scrub_vocabulary": "per split, fit on that split and earlier ones (test: all clients in scope)",
+            "unknown_capitalized_words": "replaced with <NAME> unless in the versioned allowlist",
         },
         "limitations": LIMITATIONS,
         "columns": COLUMNS,

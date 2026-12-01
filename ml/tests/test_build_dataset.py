@@ -10,7 +10,7 @@ from timesheet_ml.data.build_dataset import REAL_EXPORT_ENV_VAR, BuildConfig, bu
 from timesheet_ml.data.clean import EXPORTED_DEPARTMENTS
 from timesheet_ml.data.extract import SYNTHETIC_MARKER_TABLE
 from timesheet_ml.data.pseudonymize import KEY_ENV_VAR
-from timesheet_ml.data.synthetic import FIRST_NAMES, LAST_NAMES
+from timesheet_ml.data.synthetic import FIRST_NAMES, LAST_NAMES, OUTSIDE_NAMES
 
 
 def _files(path):
@@ -28,7 +28,7 @@ def test_synthetic_build_is_deterministic(tmp_path, small_config):
     cfg = dict(use_synthetic=True, seed=small_config.seed, synthetic=small_config)
     a = build_dataset(BuildConfig(output_dir=tmp_path / "a", **cfg))
     b = build_dataset(BuildConfig(output_dir=tmp_path / "b", **cfg))
-    assert a.name == b.name and a.name.startswith("v2-")
+    assert a.name == b.name and a.name.startswith("v3-")
     assert _files(a) == _files(b)
     other = build_dataset(
         BuildConfig(
@@ -57,6 +57,18 @@ def test_artifacts_contain_no_pii_and_card_is_consistent(tmp_path, synthetic_db,
     for name in names:
         assert not re.search(rf"\b{name}\b", blob), name
     assert "lead:" in raw_text and "lead:" not in blob
+    # Decode the Parquet files too: their raw bytes are compressed, so a byte search proves nothing.
+    decoded = " ".join(
+        " ".join(pd.read_parquet(p)["description"]) + " " + " ".join(pd.read_csv(p.with_suffix(".csv"))["description"])
+        for p in sorted(out.glob("*.parquet"))
+    ).lower()
+    outside = [n for n in OUTSIDE_NAMES if n in raw_text]
+    assert outside and "+1555" in raw_text, "synthetic data should contain outside names and compact phones"
+    assert "+1555" not in blob and "+1555" not in decoded and not re.search(r"\+\d{8,15}", decoded)
+    for full in outside:
+        assert full.lower() not in blob
+        for part in full.lower().split():
+            assert not re.search(rf"\b{part}\b", decoded), part
 
     card = json.loads((out / "data_card.json").read_text())
     assert card["source"].startswith("synthetic sqlite")

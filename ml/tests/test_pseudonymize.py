@@ -38,7 +38,7 @@ def test_short_client_names_are_case_sensitive():
 def test_find_reports_every_identifier_kind():
     s = build_scrubber(["Initech"], ["carol.lee@example.com"])
     hits = s.find("Initech: ping carol at 555-123-4567, https://x.io, Ms. Kim, a@b.co")
-    assert set(hits) == {"Initech", "carol", "555-123-4567", "https://x.io,", "Ms. Kim", "a@b.co"}
+    assert {"Initech", "carol", "555-123-4567", "https://x.io,", "Ms. Kim", "a@b.co"} <= set(hits)
 
 
 def test_person_name_tokens():
@@ -47,3 +47,16 @@ def test_person_name_tokens():
     s = build_scrubber([], ["client.user@example.com"])
     assert s.scrub("Met client") == "Met <PERSON>"
     assert s.scrub(s.scrub("Met client")) == "Met <PERSON>"
+
+
+def test_unknown_capitalized_names_and_compact_phones_are_scrubbed():
+    s = build_scrubber([])
+    out = s.scrub("Sync with Jane Synthetic, call +15551234567 about the Q3 API release")
+    assert out == "Sync with <NAME> <NAME>, call <PHONE> about the Q3 API release"
+    assert s.find(out) == []
+    assert s.find("Call Jane on +15551234567") == ["+15551234567", "Jane"]
+
+
+def test_allowlist_handles_possessives_and_hyphens():
+    s = build_scrubber([])
+    assert s.scrub("Follow-up on Customer's ticket for O'Brien") == "Follow-up on Customer's ticket for <NAME>"

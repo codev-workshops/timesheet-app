@@ -20,7 +20,7 @@ RAW_COLUMNS = [
     "client_name",
     "department",
 ]
-IDENTIFIER_COLUMNS = ["client_name", "client_email", "user_email"]
+IDENTIFIER_COLUMNS = ["client_id", "client_name", "client_email", "user_email"]
 
 # Clients are scoped per user, so the join also matches on user_email.
 _BASE_QUERY = """
@@ -61,7 +61,7 @@ def build_query(
 
 def build_identifier_query(placeholder: str, user_emails: Optional[Sequence[str]] = None) -> tuple[str, list]:
     """Every client in scope, whether or not it has entries, so the vocabulary doesn't depend on entry rows."""
-    sql = "SELECT c.name, c.email, c.user_email FROM clients c"
+    sql = "SELECT c.id, c.name, c.email, c.user_email FROM clients c"
     params: list = []
     if user_emails:
         sql += " WHERE LOWER(c.user_email) IN ({})".format(", ".join([placeholder] * len(user_emails)))
@@ -78,6 +78,8 @@ def normalize_date(value) -> Optional[str]:
     if value is None or (isinstance(value, float) and pd.isna(value)):
         return None
     if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            value = value.astimezone(timezone.utc)
         return value.date().isoformat()
     if isinstance(value, date):
         return value.isoformat()
