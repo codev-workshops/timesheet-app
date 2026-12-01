@@ -5,3 +5,6 @@ artifacts/
 *.sqlite
 .coverage
 htmlcov/
+.venv-serving/
+serving/.env
+latency.json

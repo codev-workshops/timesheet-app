@@ -1,0 +1,8 @@
+# Serving lock inputs: the COD-10 training runtime plus the FastAPI service and its test harness.
+# Compile: pip-compile --generate-hashes --allow-unsafe -o serving/requirements.lock serving/requirements.txt (from ml/)
+-r ../requirements.txt
+fastapi==0.165.0
+uvicorn==0.55.0
+PyJWT==2.15.1
+httpx==0.29.0
+jsonschema==4.25.1
