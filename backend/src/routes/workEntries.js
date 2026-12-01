@@ -15,6 +15,7 @@ router.get('/', (req, res) => {
   
   let query = `
     SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+           we.predicted_hours, we.prediction_model_version,
            we.created_at, we.updated_at, c.name as client_name
     FROM work_entries we
     JOIN clients c ON we.client_id = c.id
@@ -56,6 +57,7 @@ router.get('/:id', (req, res) => {
   
   db.get(
     `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+            we.predicted_hours, we.prediction_model_version,
             we.created_at, we.updated_at, c.name as client_name
      FROM work_entries we
      JOIN clients c ON we.client_id = c.id
@@ -84,7 +86,7 @@ router.post('/', (req, res, next) => {
       return next(error);
     }
 
-    const { clientId, hours, description, date } = value;
+    const { clientId, hours, description, date, predictedHours, predictionModelVersion } = value;
     const db = getDatabase();
 
     // Verify client exists and belongs to user
@@ -103,8 +105,18 @@ router.post('/', (req, res, next) => {
 
         // Create work entry
         db.run(
-          'INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES (?, ?, ?, ?, ?)',
-          [clientId, req.userEmail, hours, description || null, date],
+          `INSERT INTO work_entries
+             (client_id, user_email, hours, description, date, predicted_hours, prediction_model_version)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [
+            clientId,
+            req.userEmail,
+            hours,
+            description || null,
+            date,
+            predictedHours ?? null,
+            predictionModelVersion || null
+          ],
           function(err) {
             if (err) {
               console.error('Database error:', err);
@@ -114,6 +126,7 @@ router.post('/', (req, res, next) => {
             // Return the created work entry with client name
             db.get(
               `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+                      we.predicted_hours, we.prediction_model_version,
                       we.created_at, we.updated_at, c.name as client_name
                FROM work_entries we
                JOIN clients c ON we.client_id = c.id
@@ -217,6 +230,16 @@ router.put('/:id', (req, res, next) => {
             values.push(value.date);
           }
 
+          if (value.predictedHours !== undefined) {
+            updates.push('predicted_hours = ?');
+            values.push(value.predictedHours);
+          }
+
+          if (value.predictionModelVersion !== undefined) {
+            updates.push('prediction_model_version = ?');
+            values.push(value.predictionModelVersion || null);
+          }
+
           updates.push('updated_at = CURRENT_TIMESTAMP');
           values.push(workEntryId, req.userEmail);
 
@@ -231,6 +254,7 @@ router.put('/:id', (req, res, next) => {
             // Return updated work entry with client name
             db.get(
               `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+                      we.predicted_hours, we.prediction_model_version,
                       we.created_at, we.updated_at, c.name as client_name
                FROM work_entries we
                JOIN clients c ON we.client_id = c.id

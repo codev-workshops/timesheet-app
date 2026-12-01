@@ -86,6 +86,41 @@ describe('Validation Schemas', () => {
   });
 
   describe('workEntrySchema', () => {
+    test('should accept optional prediction fields', () => {
+      const { error, value } = workEntrySchema.validate({
+        clientId: 1,
+        hours: 5,
+        date: '2024-01-15',
+        predictedHours: 4.75,
+        predictionModelVersion: ' v1.2 '
+      });
+      expect(error).toBeUndefined();
+      expect(value.predictionModelVersion).toBe('v1.2');
+    });
+
+    test('should accept null prediction fields', () => {
+      const { error } = workEntrySchema.validate({
+        clientId: 1,
+        hours: 5,
+        date: '2024-01-15',
+        predictedHours: null,
+        predictionModelVersion: null
+      });
+      expect(error).toBeUndefined();
+    });
+
+    test('should reject out-of-range predictedHours', () => {
+      const base = { clientId: 1, hours: 5, date: '2024-01-15' };
+      expect(workEntrySchema.validate({ ...base, predictedHours: -1 }).error).toBeDefined();
+      expect(workEntrySchema.validate({ ...base, predictedHours: 25 }).error).toBeDefined();
+      expect(workEntrySchema.validate({ ...base, predictionModelVersion: 'x'.repeat(101) }).error).toBeDefined();
+    });
+
+    test('updateWorkEntrySchema should accept prediction fields alone', () => {
+      expect(updateWorkEntrySchema.validate({ predictedHours: 3 }).error).toBeUndefined();
+      expect(updateWorkEntrySchema.validate({ predictionModelVersion: 'v2' }).error).toBeUndefined();
+    });
+
     test('should validate valid work entry', () => {
       const validEntry = {
         clientId: 1,

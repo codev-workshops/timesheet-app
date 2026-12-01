@@ -115,6 +115,50 @@ describe('Database Initialization', () => {
     });
   });
 
+  describe('prediction column migrations', () => {
+    const alterQueries = (db) =>
+      db.run.mock.calls.map((call) => call[0]).filter((q) => q.startsWith('ALTER TABLE work_entries'));
+
+    afterEach(() => {
+      getDatabase().run.mockImplementation((query, callback) => {
+        if (typeof callback === 'function') callback(null);
+      });
+    });
+
+    test('should add nullable prediction columns to work_entries', async () => {
+      const db = getDatabase();
+      await initializeDatabase();
+
+      expect(alterQueries(db)).toEqual([
+        'ALTER TABLE work_entries ADD COLUMN predicted_hours DECIMAL(5,2)',
+        'ALTER TABLE work_entries ADD COLUMN prediction_model_version TEXT'
+      ]);
+    });
+
+    test('should ignore duplicate column errors so re-runs are idempotent', async () => {
+      const db = getDatabase();
+      db.run.mockImplementation((query, callback) => {
+        if (typeof callback !== 'function') return;
+        callback(query.startsWith('ALTER TABLE') ? new Error('SQLITE_ERROR: duplicate column name: predicted_hours') : null);
+      });
+
+      await expect(initializeDatabase()).resolves.toBeUndefined();
+      await expect(initializeDatabase()).resolves.toBeUndefined();
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    });
+
+    test('should reject on other migration errors', async () => {
+      const db = getDatabase();
+      db.run.mockImplementation((query, callback) => {
+        if (typeof callback !== 'function') return;
+        callback(query.startsWith('ALTER TABLE') ? new Error('SQLITE_READONLY: attempt to write a readonly database') : null);
+      });
+
+      await expect(initializeDatabase()).rejects.toThrow('SQLITE_READONLY');
+      expect(consoleErrorSpy).toHaveBeenCalledWith('Error running migration:', expect.any(Error));
+    });
+  });
+
   describe('closeDatabase', () => {
     test('should close database connection', () => {
       const db = getDatabase();

@@ -152,6 +152,44 @@ describe('Work Entry Routes', () => {
       expect(response.body.message).toBe('Work entry created successfully');
     });
 
+    test('should store null predictions when fields are omitted (backward compatible)', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => callback(null, { id: 1 }));
+      mockDb.run.mockImplementation(function(query, params, callback) {
+        callback.call({ lastID: 1 }, null);
+      });
+
+      const response = await request(app)
+        .post('/api/work-entries')
+        .send({ clientId: 1, hours: 5, date: '2024-01-15' });
+
+      expect(response.status).toBe(201);
+      const [query, params] = mockDb.run.mock.calls[0];
+      expect(query).toContain('predicted_hours, prediction_model_version');
+      expect(params.slice(-2)).toEqual([null, null]);
+    });
+
+    test('should persist prediction fields when provided', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => callback(null, { id: 1 }));
+      mockDb.run.mockImplementation(function(query, params, callback) {
+        callback.call({ lastID: 1 }, null);
+      });
+
+      const response = await request(app)
+        .post('/api/work-entries')
+        .send({ clientId: 1, hours: 5, date: '2024-01-15', predictedHours: 4.5, predictionModelVersion: 'v1' });
+
+      expect(response.status).toBe(201);
+      expect(mockDb.run.mock.calls[0][1].slice(-2)).toEqual([4.5, 'v1']);
+    });
+
+    test('should return 400 for invalid predictedHours', async () => {
+      const response = await request(app)
+        .post('/api/work-entries')
+        .send({ clientId: 1, hours: 5, date: '2024-01-15', predictedHours: 30 });
+
+      expect(response.status).toBe(400);
+    });
+
     test('should return 400 if client not found', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(null, null); // Client doesn't exist
@@ -243,6 +281,21 @@ describe('Work Entry Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body.message).toBe('Work entry updated successfully');
+    });
+
+    test('should update prediction fields', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => callback(null, { id: 1 }));
+      mockDb.run.mockImplementation((query, params, callback) => callback(null));
+
+      const response = await request(app)
+        .put('/api/work-entries/1')
+        .send({ predictedHours: 6, predictionModelVersion: '' });
+
+      expect(response.status).toBe(200);
+      const [query, params] = mockDb.run.mock.calls[0];
+      expect(query).toContain('predicted_hours = ?');
+      expect(query).toContain('prediction_model_version = ?');
+      expect(params).toEqual([6, null, 1, 'test@example.com']);
     });
 
     test('should update work entry client', async () => {
