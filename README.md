@@ -218,6 +218,14 @@ npm run test:coverage       # Run tests with coverage report
 npm run test:watch          # Run tests in watch mode
 ```
 
+**Frontend** (Vitest + Testing Library, jsdom):
+```bash
+cd frontend
+npm test                    # Run all tests
+npm run test:coverage       # Run tests with coverage report
+npm run test:watch          # Run tests in watch mode
+```
+
 ### Test Coverage
 
 The backend has comprehensive test coverage with **161 tests** across 8 test suites:

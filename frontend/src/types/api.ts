@@ -77,3 +77,14 @@ export interface ApiResponse<T> {
   error?: string;
   message?: string;
 }
+
+export interface PredictDurationRequest {
+  description: string;
+  clientId?: number;
+}
+
+export interface PredictDurationResponse {
+  predictedHours: number;
+  confidence: number;
+  modelVersion: string;
+}
