@@ -1,7 +1,9 @@
 const crypto = require('crypto');
+const express = require('express');
 const jwt = require('jsonwebtoken');
 const { getDatabase } = require('../database/init');
-const { predictionDurationSchema } = require('../validation/schemas');
+const { rejectUnverifiedPrediction, requireVerifiedUser } = require('../middleware/auth');
+const { predictionAccuracyQuerySchema, predictionDurationSchema } = require('../validation/schemas');
 
 const ROUTE_LABEL = 'POST /api/predictions/duration';
 const MAX_BODY_BYTES = 16 * 1024;
@@ -783,10 +785,67 @@ function createPredictionsHandler(options = {}) {
   return handler;
 }
 
+function accuracyMetrics({ count, sumError, withinCount }) {
+  return {
+    count,
+    mae: count ? Math.round(sumError * 100 / count) / 10000 : null,
+    withinHalfHourRate: count ? Math.round(withinCount * 10000 / count) / 10000 : null
+  };
+}
+
+function createPredictionAccuracyRouter(verifiedIdentity) {
+  const router = express.Router();
+  if (!verifiedIdentity) {
+    router.get('/accuracy', rejectUnverifiedPrediction);
+    return router;
+  }
+
+  router.get('/accuracy', verifiedIdentity, requireVerifiedUser, (req, res, next) => {
+    const url = req.originalUrl;
+    const query = new URLSearchParams(url.includes('?') ? url.slice(url.indexOf('?') + 1) : '');
+    const { value, error } = predictionAccuracyQuerySchema.validate([...query]);
+    if (error) return next(error);
+
+    const modelVersion = value[0]?.[1] ?? null;
+    const params = [req.userEmail];
+    if (modelVersion !== null) params.push(modelVersion);
+
+    getDatabase().all(
+      `WITH errors AS (
+         SELECT we.client_id,
+                ABS(CAST(ROUND(we.hours * 100) AS INTEGER) -
+                    CAST(ROUND(we.predicted_hours * 100) AS INTEGER)) AS error
+         FROM work_entries we
+         JOIN clients c ON c.id = we.client_id AND c.user_email = we.user_email
+         WHERE we.user_email = ? AND we.predicted_hours IS NOT NULL
+         ${modelVersion === null ? '' : 'AND we.prediction_model_version = ?'}
+       )
+       SELECT client_id AS clientId, COUNT(*) AS count, SUM(error) AS sumError,
+              SUM(CASE WHEN error <= 50 THEN 1 ELSE 0 END) AS withinCount
+       FROM errors GROUP BY client_id ORDER BY client_id`,
+      params,
+      (err, groups) => {
+        if (err) return next(err);
+
+        const totals = { count: 0, sumError: 0, withinCount: 0 };
+        const byClient = groups.map(group => {
+          totals.count += group.count;
+          totals.sumError += group.sumError;
+          totals.withinCount += group.withinCount;
+          return { clientId: group.clientId, ...accuracyMetrics(group) };
+        });
+        res.json({ ...accuracyMetrics(totals), toleranceHours: 0.5, modelVersion, byClient });
+      }
+    );
+  });
+  return router;
+}
+
 const defaultPredictionsHandler = createPredictionsHandler();
 
 module.exports = defaultPredictionsHandler;
 module.exports.createPredictionsHandler = createPredictionsHandler;
+module.exports.createPredictionAccuracyRouter = createPredictionAccuracyRouter;
 module.exports.FixedWindowLimiter = FixedWindowLimiter;
 module.exports.parseConfig = parseConfig;
 module.exports.validateUpstreamPrediction = validateUpstreamPrediction;

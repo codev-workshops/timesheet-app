@@ -1,5 +1,12 @@
-function errorHandler(err, req, res, next) {
-  console.error('Error:', err);
+const { isPredictionRelated, logPrivateError } = require('./requestLogging');
+
+function errorHandler(err, req, res, _next) {
+  const isDatabaseError = err.code && err.code.startsWith('SQLITE_');
+  if (isPredictionRelated(req)) {
+    logPrivateError(req, err.isJoi ? 400 : isDatabaseError ? 500 : err.status || 500);
+  } else {
+    console.error('Error:', err);
+  }
 
   // Joi validation errors
   if (err.isJoi) {
@@ -10,7 +17,7 @@ function errorHandler(err, req, res, next) {
   }
 
   // SQLite errors
-  if (err.code && err.code.startsWith('SQLITE_')) {
+  if (isDatabaseError) {
     return res.status(500).json({
       error: 'Database error',
       message: 'An error occurred while processing your request'

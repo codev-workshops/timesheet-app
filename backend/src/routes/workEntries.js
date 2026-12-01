@@ -1,12 +1,29 @@
 const express = require('express');
 const { getDatabase } = require('../database/init');
-const { authenticateUser } = require('../middleware/auth');
+const { authenticateUser, requireVerifiedUser } = require('../middleware/auth');
+const { logPrivateError } = require('../middleware/requestLogging');
 const { workEntrySchema, updateWorkEntrySchema } = require('../validation/schemas');
 
 const router = express.Router();
 
-// All routes require authentication
-router.use(authenticateUser);
+function createWorkEntryRouter(verifiedIdentity) {
+  const authenticated = express.Router();
+  if (verifiedIdentity) {
+    authenticated.use(verifiedIdentity, requireVerifiedUser, (req, res, next) => {
+      res.locals.canUsePredictions = true;
+      next();
+    });
+  } else {
+    authenticated.use(authenticateUser);
+  }
+  return authenticated.use(router);
+}
+
+function predictionProjection(res) {
+  return res.locals.canUsePredictions
+    ? 'we.predicted_hours, we.prediction_model_version'
+    : 'NULL AS predicted_hours, NULL AS prediction_model_version';
+}
 
 // Get all work entries for authenticated user (with optional client filter)
 router.get('/', (req, res) => {
@@ -15,7 +32,7 @@ router.get('/', (req, res) => {
   
   let query = `
     SELECT we.id, we.client_id, we.hours, we.description, we.date, 
-           we.created_at, we.updated_at, c.name as client_name
+           we.created_at, we.updated_at, c.name as client_name, ${predictionProjection(res)}
     FROM work_entries we
     JOIN clients c ON we.client_id = c.id
     WHERE we.user_email = ?
@@ -36,7 +53,7 @@ router.get('/', (req, res) => {
   
   db.all(query, params, (err, rows) => {
     if (err) {
-      console.error('Database error:', err);
+      logPrivateError(req, 500);
       return res.status(500).json({ error: 'Internal server error' });
     }
     
@@ -56,14 +73,14 @@ router.get('/:id', (req, res) => {
   
   db.get(
     `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
-            we.created_at, we.updated_at, c.name as client_name
+            we.created_at, we.updated_at, c.name as client_name, ${predictionProjection(res)}
      FROM work_entries we
      JOIN clients c ON we.client_id = c.id
      WHERE we.id = ? AND we.user_email = ?`,
     [workEntryId, req.userEmail],
     (err, row) => {
       if (err) {
-        console.error('Database error:', err);
+        logPrivateError(req, 500);
         return res.status(500).json({ error: 'Internal server error' });
       }
       
@@ -84,7 +101,11 @@ router.post('/', (req, res, next) => {
       return next(error);
     }
 
-    const { clientId, hours, description, date } = value;
+    const { clientId, hours, description, date, predictedHours, predictionModelVersion } = value;
+    const hasPredictionPair = predictedHours !== undefined;
+    if (hasPredictionPair && !res.locals.canUsePredictions) {
+      return res.status(503).json({ error: 'Verified prediction identity unavailable' });
+    }
     const db = getDatabase();
 
     // Verify client exists and belongs to user
@@ -93,7 +114,7 @@ router.post('/', (req, res, next) => {
       [clientId, req.userEmail],
       (err, row) => {
         if (err) {
-          console.error('Database error:', err);
+          logPrivateError(req, 500);
           return res.status(500).json({ error: 'Internal server error' });
         }
 
@@ -101,27 +122,32 @@ router.post('/', (req, res, next) => {
           return res.status(400).json({ error: 'Client not found or does not belong to user' });
         }
 
+        const columns = hasPredictionPair ? ', predicted_hours, prediction_model_version' : '';
+        const placeholders = hasPredictionPair ? ', ?, ?' : '';
+        const params = [clientId, req.userEmail, hours, description || null, date];
+        if (hasPredictionPair) params.push(predictedHours, predictionModelVersion);
+
         // Create work entry
         db.run(
-          'INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES (?, ?, ?, ?, ?)',
-          [clientId, req.userEmail, hours, description || null, date],
+          `INSERT INTO work_entries (client_id, user_email, hours, description, date${columns}) VALUES (?, ?, ?, ?, ?${placeholders})`,
+          params,
           function(err) {
             if (err) {
-              console.error('Database error:', err);
+              logPrivateError(req, 500);
               return res.status(500).json({ error: 'Failed to create work entry' });
             }
 
             // Return the created work entry with client name
             db.get(
               `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
-                      we.created_at, we.updated_at, c.name as client_name
+                      we.created_at, we.updated_at, c.name as client_name, ${predictionProjection(res)}
                FROM work_entries we
                JOIN clients c ON we.client_id = c.id
-               WHERE we.id = ?`,
-              [this.lastID],
+               WHERE we.id = ? AND we.user_email = ?`,
+              [this.lastID, req.userEmail],
               (err, row) => {
                 if (err) {
-                  console.error('Database error:', err);
+                  logPrivateError(req, 500);
                   return res.status(500).json({ error: 'Work entry created but failed to retrieve' });
                 }
 
@@ -153,6 +179,9 @@ router.put('/:id', (req, res, next) => {
     if (error) {
       return next(error);
     }
+    if (value.predictedHours !== undefined && !res.locals.canUsePredictions) {
+      return res.status(503).json({ error: 'Verified prediction identity unavailable' });
+    }
 
     const db = getDatabase();
 
@@ -162,7 +191,7 @@ router.put('/:id', (req, res, next) => {
       [workEntryId, req.userEmail],
       (err, row) => {
         if (err) {
-          console.error('Database error:', err);
+          logPrivateError(req, 500);
           return res.status(500).json({ error: 'Internal server error' });
         }
 
@@ -177,7 +206,7 @@ router.put('/:id', (req, res, next) => {
             [value.clientId, req.userEmail],
             (err, clientRow) => {
               if (err) {
-                console.error('Database error:', err);
+                logPrivateError(req, 500);
                 return res.status(500).json({ error: 'Internal server error' });
               }
 
@@ -217,6 +246,11 @@ router.put('/:id', (req, res, next) => {
             values.push(value.date);
           }
 
+          if (value.predictedHours !== undefined) {
+            updates.push('predicted_hours = ?', 'prediction_model_version = ?');
+            values.push(value.predictedHours, value.predictionModelVersion);
+          }
+
           updates.push('updated_at = CURRENT_TIMESTAMP');
           values.push(workEntryId, req.userEmail);
 
@@ -224,21 +258,21 @@ router.put('/:id', (req, res, next) => {
 
           db.run(query, values, function(err) {
             if (err) {
-              console.error('Database error:', err);
+              logPrivateError(req, 500);
               return res.status(500).json({ error: 'Failed to update work entry' });
             }
 
             // Return updated work entry with client name
             db.get(
               `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
-                      we.created_at, we.updated_at, c.name as client_name
+                      we.created_at, we.updated_at, c.name as client_name, ${predictionProjection(res)}
                FROM work_entries we
                JOIN clients c ON we.client_id = c.id
-               WHERE we.id = ?`,
-              [workEntryId],
+               WHERE we.id = ? AND we.user_email = ?`,
+              [workEntryId, req.userEmail],
               (err, row) => {
                 if (err) {
-                  console.error('Database error:', err);
+                  logPrivateError(req, 500);
                   return res.status(500).json({ error: 'Work entry updated but failed to retrieve' });
                 }
 
@@ -273,7 +307,7 @@ router.delete('/:id', (req, res) => {
     [workEntryId, req.userEmail],
     (err, row) => {
       if (err) {
-        console.error('Database error:', err);
+        logPrivateError(req, 500);
         return res.status(500).json({ error: 'Internal server error' });
       }
       
@@ -287,7 +321,7 @@ router.delete('/:id', (req, res) => {
         [workEntryId, req.userEmail],
         function(err) {
           if (err) {
-            console.error('Database error:', err);
+            logPrivateError(req, 500);
             return res.status(500).json({ error: 'Failed to delete work entry' });
           }
           
@@ -298,4 +332,5 @@ router.delete('/:id', (req, res) => {
   );
 });
 
-module.exports = router;
+module.exports = createWorkEntryRouter();
+module.exports.createWorkEntryRouter = createWorkEntryRouter;

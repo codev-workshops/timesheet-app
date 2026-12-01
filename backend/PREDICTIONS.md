@@ -23,6 +23,37 @@ Same-origin Express adapter for `POST /api/predictions/duration` forwarding to t
 
 The browser identity mechanism (signed app session/token vs. authenticated gateway stripping/replacing caller headers) remains an open backend/security decision. `x-user-email` alone never authenticates this route. Until agreed, the route stays disabled outside isolated synthetic harnesses that inject an in-process `identityVerifier` into `createPredictionsHandler`.
 
+## Saved predictions and accuracy (COD-13)
+
+This contract is **synthetic development and QE only**. In both server variants, the new fields and accuracy endpoint require the isolated harness to pass an in-process `verifiedPredictionIdentity` middleware to `createApp`. No header, runtime environment flag, or legacy route authenticates the caller for COD-13. Outside the harness, valid legacy headers do not grant access to accuracy or prediction writes (503), and ordinary work-entry reads return null for both prediction fields.
+
+On `POST /api/work-entries` and `PUT /api/work-entries/:id`, optionally send both fields:
+
+- `predictedHours`: the number of **hours** shown by [COD-12](https://codevlabs-demo.atlassian.net/browse/COD-12), from 0.25 to 24 (inclusive) in steps of 0.25. Strings, booleans and off-grid values are invalid.
+- `predictionModelVersion`: the `modelVersion` from the same COD-12 response, derived from [COD-11 serving metadata](../ml/serving/contract/CONTRACT.md). The trimmed value must be 1–64 characters and match `^[a-z0-9][a-z0-9._-]*$`.
+
+Send both values to set the original suggestion; send both as `null` to clear it. Omitting both on create stores nulls, and omitting both on edit preserves the stored pair. Work-entry responses keep their envelopes and include `predicted_hours` (number in hours or null) and `prediction_model_version` (string or null).
+
+`GET /api/predictions/accuracy` returns the caller's saved predictions only, optionally filtered by an exact `?modelVersion=...` match. The sole optional query parameter follows the same version rules as writes; blank, invalid, repeated or unknown parameters return 400. Unfiltered requests pool the caller's versions and return `modelVersion: null`.
+
+```json
+{
+  "count": 3,
+  "mae": 0.4167,
+  "withinHalfHourRate": 0.6667,
+  "toleranceHours": 0.5,
+  "modelVersion": null,
+  "byClient": [
+    { "clientId": 7, "count": 2, "mae": 0.25, "withinHalfHourRate": 1 },
+    { "clientId": 9, "count": 1, "mae": 0.75, "withinHalfHourRate": 0 }
+  ]
+}
+```
+
+`mae` is the mean absolute error in hours; `withinHalfHourRate` is a fraction (0–1, not a percentage) of errors at or below 0.5 hours. Both metrics are rounded half-up to four decimal places. `byClient` applies the same calculation to each caller-owned client with predictions, sorted by ascending ID. With no matching predictions, the response is 200 with `count: 0`, both metrics null and `byClient: []`.
+
+This measures **suggestion shown vs hours saved** using self-reported client data, not holdout accuracy. Neither writes nor accuracy calls invoke ML. Do not use these rows as training labels in COD-16 or COD-18 without separate leakage controls. Work-entry and accuracy errors omit input from logs; access logs for these paths omit query strings. The COD-19 retention requirement below applies. Implementation and QE changes are tracked in [shared PR #166](https://github.com/codev-workshops/timesheet-app/pull/166).
+
 ## Configuration Defaults & COD-20 Rate-Limit Knobs
 
 Any missing or invalid configuration fails closed with `503 {"error":"Prediction unavailable"}` before auth, body parsing, client lookup, or ML calls.

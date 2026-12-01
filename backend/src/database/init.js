@@ -72,8 +72,19 @@ async function initializeDatabase() {
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_user_email ON work_entries (user_email)`);
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_date ON work_entries (date)`);
 
-      console.log('Database tables created successfully');
-      resolve();
+      database.run('ALTER TABLE work_entries ADD COLUMN predicted_hours DECIMAL(5,2)', (err) => {
+        if (err && !(err.code === 'SQLITE_ERROR' && err.message === 'SQLITE_ERROR: duplicate column name: predicted_hours')) {
+          return reject(err);
+        }
+
+        database.run('ALTER TABLE work_entries ADD COLUMN prediction_model_version TEXT', (err) => {
+          if (err && !(err.code === 'SQLITE_ERROR' && err.message === 'SQLITE_ERROR: duplicate column name: prediction_model_version')) {
+            return reject(err);
+          }
+          console.log('Database tables created successfully');
+          resolve();
+        });
+      });
     });
   });
 }

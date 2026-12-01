@@ -9,10 +9,11 @@ const authRoutes = require('./routes/auth');
 const clientRoutes = require('./routes/clients');
 const workEntryRoutes = require('./routes/workEntries');
 const reportRoutes = require('./routes/reports');
-const { createPredictionsHandler } = require('./routes/predictions');
+const { createPredictionsHandler, createPredictionAccuracyRouter } = require('./routes/predictions');
 
 const { initializeDatabase } = require('./database/init');
 const { errorHandler } = require('./middleware/errorHandler');
+const { accessLogFormat } = require('./middleware/requestLogging');
 
 const PORT = process.env.PORT || 3001;
 
@@ -56,7 +57,7 @@ function createApp(options = {}) {
   app.use(limiter);
 
   // Logging
-  app.use(options.morganMiddleware || morgan('combined'));
+  app.use(options.morganMiddleware || morgan(accessLogFormat));
 
   // Body parsing
   app.use(express.json({ limit: '10mb' }));
@@ -70,8 +71,11 @@ function createApp(options = {}) {
   // API Routes
   app.use('/api/auth', authRoutes);
   app.use('/api/clients', clientRoutes);
-  app.use('/api/work-entries', workEntryRoutes);
+  app.use('/api/work-entries', options.verifiedPredictionIdentity
+    ? workEntryRoutes.createWorkEntryRouter(options.verifiedPredictionIdentity)
+    : workEntryRoutes);
   app.use('/api/reports', reportRoutes);
+  app.use('/api/predictions', createPredictionAccuracyRouter(options.verifiedPredictionIdentity));
 
   // Error handling for API routes
   app.use('/api', options.errorHandler || errorHandler);
