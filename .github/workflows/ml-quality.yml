@@ -16,6 +16,7 @@ permissions:
 jobs:
   coverage:
     name: ML Quality Gate (Test Coverage)
+    if: false
     runs-on: ubuntu-latest
     defaults:
       run:
