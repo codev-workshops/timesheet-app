@@ -13,7 +13,6 @@ permissions:
 jobs:
   security-audit:
     name: Security Audit (CVE Check)
-    if: "!contains(github.event.pull_request.user.login, 'devin')"
     runs-on: ubuntu-latest
     outputs:
       has_vulnerabilities: ${{ steps.audit.outputs.has_vulnerabilities }}
@@ -105,7 +104,6 @@ jobs:
 
   test-coverage:
     name: Quality Gate (Test Coverage)
-    if: "!contains(github.event.pull_request.user.login, 'devin')"
     runs-on: ubuntu-latest
     outputs:
       coverage_failed: ${{ steps.coverage.outputs.coverage_failed }}
