@@ -18,7 +18,9 @@ export interface WorkEntry {
   client_id: number;
   hours: number;
   description: string | null;
-  date: string;
+  date: string | number;
+  predicted_hours: number | null;
+  prediction_model_version: string | null;
   created_at: string;
   updated_at: string;
   client_name?: string;
@@ -54,14 +56,11 @@ export interface CreateWorkEntryRequest {
   hours: number;
   description?: string;
   date: string;
+  predictedHours?: number;
+  predictionModelVersion?: string;
 }
 
-export interface UpdateWorkEntryRequest {
-  clientId?: number;
-  hours?: number;
-  description?: string;
-  date?: string;
-}
+export type UpdateWorkEntryRequest = Partial<CreateWorkEntryRequest>;
 
 export interface PredictDurationRequest {
   description: string;

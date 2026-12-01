@@ -33,8 +33,25 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
+import { format, isValid, parseISO } from 'date-fns';
 import apiClient from '../api/client';
-import { type WorkEntry } from '../types/api';
+import { usePredictDuration } from '../hooks/usePredictDuration';
+import type { CreateWorkEntryRequest, PredictDurationResponse, UpdateWorkEntryRequest, WorkEntry } from '../types/api';
+
+type AppliedPrediction = Required<Pick<CreateWorkEntryRequest, 'predictedHours' | 'predictionModelVersion'>>;
+
+function localDateKey(date: Date | null) {
+  return date && isValid(date) ? format(date, 'yyyy-MM-dd') : null;
+}
+
+function parseEntryDate(date: WorkEntry['date']) {
+  if (typeof date === 'string') return parseISO(date);
+
+  const utc = new Date(date);
+  const local = new Date(0, 0, 1);
+  local.setFullYear(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate());
+  return local;
+}
 
 const WorkEntriesPage: React.FC = () => {
   const [open, setOpen] = useState(false);
@@ -43,9 +60,10 @@ const WorkEntriesPage: React.FC = () => {
     clientId: 0,
     hours: '',
     description: '',
-    date: new Date(),
+    date: new Date() as Date | null,
   });
   const [error, setError] = useState('');
+  const [applied, setApplied] = useState<AppliedPrediction | 'changed' | null>(null);
 
   const queryClient = useQueryClient();
 
@@ -60,7 +78,7 @@ const WorkEntriesPage: React.FC = () => {
   });
 
   const createMutation = useMutation({
-    mutationFn: (entryData: { clientId: number; hours: number; description?: string; date: string }) =>
+    mutationFn: (entryData: CreateWorkEntryRequest) =>
       apiClient.createWorkEntry(entryData),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['workEntries'] });
@@ -73,7 +91,7 @@ const WorkEntriesPage: React.FC = () => {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: { clientId?: number; hours?: number; description?: string; date?: string } }) =>
+    mutationFn: ({ id, data }: { id: number; data: UpdateWorkEntryRequest }) =>
       apiClient.updateWorkEntry(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['workEntries'] });
@@ -98,15 +116,46 @@ const WorkEntriesPage: React.FC = () => {
 
   const workEntries = workEntriesData?.workEntries || [];
   const clients = clientsData?.clients || [];
+  const submitting = createMutation.isPending || updateMutation.isPending;
+  const date = localDateKey(formData.date);
+  const predictionEnabled = open && !submitting && date !== null;
+  const prediction = usePredictDuration({
+    description: formData.description,
+    clientId: formData.clientId || null,
+    date,
+    enabled: predictionEnabled,
+  });
+  const description = formData.description.trim();
+  const canShowPrediction = predictionEnabled && description.length >= 3 && description.length <= 1000 && !prediction.error;
+  const predictionLoading = canShowPrediction && (prediction.isDebouncing || prediction.isFetching);
+  const suggestion = canShowPrediction && !predictionLoading && !prediction.isPlaceholderData ? prediction.data : undefined;
+
+  const changePredictionInput = (changes: Partial<Pick<typeof formData, 'description' | 'clientId' | 'date'>>) => {
+    const next = { ...formData, ...changes };
+    if (applied && (
+      next.description.trim() !== description ||
+      next.clientId !== formData.clientId ||
+      localDateKey(next.date) !== date
+    )) {
+      setApplied('changed');
+    }
+    setFormData(next);
+  };
+
+  const applySuggestion = (value: PredictDurationResponse) => {
+    setApplied({ predictedHours: value.predictedHours, predictionModelVersion: value.modelVersion });
+    setFormData(previous => ({ ...previous, hours: String(value.predictedHours) }));
+  };
 
   const handleOpen = (entry?: WorkEntry) => {
+    setApplied(null);
     if (entry) {
       setEditingEntry(entry);
       setFormData({
         clientId: entry.client_id,
         hours: entry.hours.toString(),
         description: entry.description || '',
-        date: new Date(entry.date),
+        date: parseEntryDate(entry.date),
       });
     } else {
       setEditingEntry(null);
@@ -123,6 +172,7 @@ const WorkEntriesPage: React.FC = () => {
 
   const handleClose = () => {
     setOpen(false);
+    setApplied(null);
     setEditingEntry(null);
     setFormData({
       clientId: 0,
@@ -148,16 +198,26 @@ const WorkEntriesPage: React.FC = () => {
       return;
     }
 
-    if (!formData.date) {
+    if (!date) {
       setError('Please select a date');
       return;
     }
 
-    const entryData = {
+    const saveSuggestion = suggestion && (
+      (!editingEntry && applied === null) ||
+      (applied && applied !== 'changed' &&
+        applied.predictedHours === suggestion.predictedHours &&
+        applied.predictionModelVersion === suggestion.modelVersion)
+    );
+    const entryData: CreateWorkEntryRequest = {
       clientId: formData.clientId,
       hours,
       description: formData.description || undefined,
-      date: formData.date.toISOString().split('T')[0],
+      date,
+      ...(saveSuggestion && {
+        predictedHours: suggestion.predictedHours,
+        predictionModelVersion: suggestion.modelVersion,
+      }),
     };
 
     if (editingEntry) {
@@ -194,7 +254,7 @@ const WorkEntriesPage: React.FC = () => {
           </Button>
         </Box>
 
-        {error && (
+        {error && !open && (
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>
             {error}
           </Alert>
@@ -233,7 +293,7 @@ const WorkEntriesPage: React.FC = () => {
                         </TableCell>
                         <TableCell>
                           <Typography variant="body2">
-                            {new Date(entry.date).toLocaleDateString()}
+                            {format(parseEntryDate(entry.date), 'P')}
                           </Typography>
                         </TableCell>
                         <TableCell>
@@ -291,13 +351,21 @@ const WorkEntriesPage: React.FC = () => {
           </DialogTitle>
           <form onSubmit={handleSubmit}>
             <DialogContent>
+              {error && (
+                <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>
+                  {error}
+                </Alert>
+              )}
               <FormControl fullWidth margin="dense" required>
-                <InputLabel>Client</InputLabel>
+                <InputLabel id="work-entry-client">Client</InputLabel>
                 <Select
+                  labelId="work-entry-client"
+                  label="Client"
                   value={formData.clientId}
-                  onChange={(e) => setFormData({ ...formData, clientId: Number(e.target.value) })}
-                  disabled={createMutation.isPending || updateMutation.isPending}
+                  onChange={(e) => changePredictionInput({ clientId: Number(e.target.value) })}
+                  disabled={submitting}
                 >
+                  <MenuItem value={0}>Select a client</MenuItem>
                   {clients.map((client: { id: number; name: string }) => (
                     <MenuItem key={client.id} value={client.id}>
                       {client.name}
@@ -315,19 +383,41 @@ const WorkEntriesPage: React.FC = () => {
                 inputProps={{ min: 0.01, max: 24, step: 0.01 }}
                 value={formData.hours}
                 onChange={(e) => setFormData({ ...formData, hours: e.target.value })}
-                disabled={createMutation.isPending || updateMutation.isPending}
+                disabled={submitting}
               />
+
+              <Box aria-live="polite" display="flex" alignItems="center" gap={1}>
+                {predictionLoading && <CircularProgress size={18} aria-label="Loading suggested duration" />}
+                {suggestion && (
+                  <>
+                    <Chip
+                      size="small"
+                      label={`Suggested: ${suggestion.predictedHours}h (${suggestion.lowerHours}–${suggestion.upperHours}h)`}
+                    />
+                    <Typography variant="caption" color="text.secondary">
+                      {suggestion.intervalLevel.toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 10 })} range
+                    </Typography>
+                    <Button
+                      type="button"
+                      size="small"
+                      aria-label={`Apply suggested ${suggestion.predictedHours} hours`}
+                      onClick={() => applySuggestion(suggestion)}
+                    >
+                      Apply
+                    </Button>
+                  </>
+                )}
+              </Box>
 
               <DatePicker
                 label="Date"
                 value={formData.date}
-                onChange={(date) => date && setFormData({ ...formData, date })}
+                onChange={(date) => changePredictionInput({ date })}
                 slotProps={{
                   textField: {
                     fullWidth: true,
                     margin: 'dense',
-                    required: true,
-                    disabled: createMutation.isPending || updateMutation.isPending,
+                    disabled: submitting,
                   },
                 }}
               />
@@ -339,20 +429,20 @@ const WorkEntriesPage: React.FC = () => {
                 multiline
                 rows={3}
                 value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                disabled={createMutation.isPending || updateMutation.isPending}
+                onChange={(e) => changePredictionInput({ description: e.target.value })}
+                disabled={submitting}
               />
             </DialogContent>
             <DialogActions>
-              <Button onClick={handleClose} disabled={createMutation.isPending || updateMutation.isPending}>
+              <Button onClick={handleClose} disabled={submitting}>
                 Cancel
               </Button>
               <Button
                 type="submit"
                 variant="contained"
-                disabled={createMutation.isPending || updateMutation.isPending}
+                disabled={submitting}
               >
-                {createMutation.isPending || updateMutation.isPending ? (
+                {submitting ? (
                   <CircularProgress size={24} />
                 ) : (
                   editingEntry ? 'Update' : 'Create'

@@ -1,5 +1,10 @@
 import axios, { type AxiosAdapter, type AxiosInstance, type AxiosResponse } from 'axios';
-import type { PredictDurationRequest, PredictDurationResponse } from '../types/api';
+import type {
+  CreateWorkEntryRequest,
+  PredictDurationRequest,
+  PredictDurationResponse,
+  UpdateWorkEntryRequest,
+} from '../types/api';
 import { PredictionError } from './predictionError';
 
 // Use empty string to make requests relative to the current origin
@@ -142,12 +147,12 @@ export class ApiClient {
     return response.data;
   }
 
-  async createWorkEntry(entryData: { clientId: number; hours: number; description?: string; date: string }) {
+  async createWorkEntry(entryData: CreateWorkEntryRequest) {
     const response = await this.client.post('/api/work-entries', entryData);
     return response.data;
   }
 
-  async updateWorkEntry(id: number, entryData: { clientId?: number; hours?: number; description?: string; date?: string }) {
+  async updateWorkEntry(id: number, entryData: UpdateWorkEntryRequest) {
     const response = await this.client.put(`/api/work-entries/${id}`, entryData);
     return response.data;
   }
