@@ -9,81 +9,93 @@ const authRoutes = require('./routes/auth');
 const clientRoutes = require('./routes/clients');
 const workEntryRoutes = require('./routes/workEntries');
 const reportRoutes = require('./routes/reports');
+const { createPredictionsHandler } = require('./routes/predictions');
 
 const { initializeDatabase } = require('./database/init');
 const { errorHandler } = require('./middleware/errorHandler');
 
-const app = express();
 const PORT = process.env.PORT || 3001;
 
-// Security middleware with CSP configured for React SPA
-// Note: HSTS and upgrade-insecure-requests disabled since we serve HTTP without SSL
-app.use(helmet({
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'"],
-      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-      fontSrc: ["'self'", "https://fonts.gstatic.com"],
-      imgSrc: ["'self'", "data:", "blob:"],
-      connectSrc: ["'self'"],
+function createApp(options = {}) {
+  const app = express();
+
+  // Security middleware with CSP configured for React SPA
+  // Note: HSTS and upgrade-insecure-requests disabled since we serve HTTP without SSL
+  app.use(helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        connectSrc: ["'self'"]
+      },
+      useDefaults: false
     },
-    useDefaults: false,
-  },
-  crossOriginResourcePolicy: { policy: "cross-origin" },
-  crossOriginOpenerPolicy: { policy: "unsafe-none" },
-  strictTransportSecurity: false,
-}));
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    crossOriginOpenerPolicy: { policy: 'unsafe-none' },
+    strictTransportSecurity: false
+  }));
 
-// CORS configuration - in production, same origin so allow all
-app.use(cors({
-  origin: process.env.NODE_ENV === 'production' ? true : (process.env.FRONTEND_URL || 'http://localhost:5173'),
-  credentials: true
-}));
+  // CORS configuration - in production, same origin so allow all
+  app.use(cors({
+    origin: process.env.NODE_ENV === 'production' ? true : (process.env.FRONTEND_URL || 'http://localhost:5173'),
+    credentials: true
+  }));
 
-// Rate limiting
-const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100 // limit each IP to 100 requests per windowMs
-});
-app.use(limiter);
+  // Dedicated ML prediction proxy: mounted before global limiter, morgan, and 10mb body parsers
+  const predictionsHandler = options.predictionsHandler || createPredictionsHandler(options.predictions);
+  app.all('/api/predictions/duration', predictionsHandler);
 
-// Logging
-app.use(morgan('combined'));
-
-// Body parsing
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
-
-// Health check
-app.get('/health', (req, res) => {
-  res.status(200).json({ status: 'OK', timestamp: new Date().toISOString() });
-});
-
-// API Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/clients', clientRoutes);
-app.use('/api/work-entries', workEntryRoutes);
-app.use('/api/reports', reportRoutes);
-
-// Error handling for API routes
-app.use('/api', errorHandler);
-
-// Serve static files in production
-if (process.env.NODE_ENV === 'production') {
-  const publicPath = path.join(__dirname, '..', 'public');
-  app.use(express.static(publicPath));
-  
-  // Handle React routing - serve index.html for all non-API routes
-  app.get('*', (req, res) => {
-    res.sendFile(path.join(publicPath, 'index.html'));
+  // Rate limiting
+  const limiter = rateLimit({
+    windowMs: options.globalRateLimitWindowMs || 15 * 60 * 1000, // 15 minutes
+    max: options.globalRateLimitMax || 100 // limit each IP to 100 requests per windowMs
   });
-} else {
-  // 404 handler for development
-  app.use('*', (req, res) => {
-    res.status(404).json({ error: 'Route not found' });
+  app.use(limiter);
+
+  // Logging
+  app.use(options.morganMiddleware || morgan('combined'));
+
+  // Body parsing
+  app.use(express.json({ limit: '10mb' }));
+  app.use(express.urlencoded({ extended: true }));
+
+  // Health check
+  app.get('/health', (req, res) => {
+    res.status(200).json({ status: 'OK', timestamp: new Date().toISOString() });
   });
+
+  // API Routes
+  app.use('/api/auth', authRoutes);
+  app.use('/api/clients', clientRoutes);
+  app.use('/api/work-entries', workEntryRoutes);
+  app.use('/api/reports', reportRoutes);
+
+  // Error handling for API routes
+  app.use('/api', options.errorHandler || errorHandler);
+
+  // Serve static files in production
+  if (process.env.NODE_ENV === 'production') {
+    const publicPath = path.join(__dirname, '..', 'public');
+    app.use(express.static(publicPath));
+
+    // Handle React routing - serve index.html for all non-API routes
+    app.get('*', (req, res) => {
+      res.sendFile(path.join(publicPath, 'index.html'));
+    });
+  } else {
+    // 404 handler for development
+    app.use('*', (req, res) => {
+      res.status(404).json({ error: 'Route not found' });
+    });
+  }
+
+  return app;
 }
+
+const app = createApp();
 
 // Initialize database and start server
 async function startServer() {
@@ -100,6 +112,9 @@ async function startServer() {
   }
 }
 
-startServer();
+if (require.main === module) {
+  startServer();
+}
 
+app.createApp = createApp;
 module.exports = app;
