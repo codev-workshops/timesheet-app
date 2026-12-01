@@ -8,6 +8,8 @@ COPY backend/package*.json ./
 RUN npm ci --omit=dev
 
 COPY backend/src ./src
+# CSV exports are written to /app/temp
+RUN mkdir -p /app/temp && chown node:node /app/temp
 
 ENV NODE_ENV=production
 ENV PORT=3001
