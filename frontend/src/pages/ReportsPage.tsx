@@ -30,6 +30,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import apiClient from '../api/client';
 import { type ClientReport } from '../types/api';
+import PredictedVsActualTable from '../components/PredictedVsActualTable';
 
 const ReportsPage: React.FC = () => {
   const [selectedClientId, setSelectedClientId] = useState<number>(0);
@@ -281,6 +282,8 @@ const ReportsPage: React.FC = () => {
               </Typography>
             </Paper>
           )}
+
+          <PredictedVsActualTable />
         </>
       )}
     </Box>
