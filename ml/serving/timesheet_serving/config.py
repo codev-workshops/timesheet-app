@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Mapping
 
 DEFAULT_MODEL_ROOT = "/app/models"
@@ -33,6 +33,7 @@ class Settings:
     rate_limit_window_s: int = 60
     max_workers: int = 2
     timeout_ms: int = 1000
+    operator_token: str | None = field(default=None, repr=False)
 
     @property
     def auth_configured(self) -> bool:
@@ -56,4 +57,5 @@ class Settings:
             rate_limit_auth_fail_per_ip=_int(env, "ML_RATE_LIMIT_AUTH_FAIL_PER_IP", 20),
             max_workers=_int(env, "ML_INFERENCE_MAX_WORKERS", 2),
             timeout_ms=_int(env, "ML_INFERENCE_TIMEOUT_MS", 1000),
+            operator_token=env.get("ML_OPERATOR_TOKEN") or None,
         )

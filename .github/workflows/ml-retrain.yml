@@ -1,0 +1,38 @@
+name: Synthetic ML retrain
+
+on:
+  schedule:
+    - cron: '0 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --require-hashes -r serving/requirements.lock
+      - name: Run gate against the synthetic starter bundle on loopback
+        env:
+          PYTHONPATH: .:serving
+          ML_MODEL_ROOT: models
+          ML_MODEL_DIR: cod10-01f21ac1f5b4
+          ML_MODEL_SHA256: 42d873f72d734b0c4744fde4e76ba7da4ed8c4c05043172d42fb3c1dfaf63480
+          ML_OPERATOR_STORE: ${{ runner.temp }}/timesheet-operator
+          TRIGGER: ${{ github.event_name == 'schedule' && 'schedule' || 'manual' }}
+        run: |
+          export TIMESHEET_ML_PSEUDONYM_KEY="$(python -c 'from timesheet_ml.data.pseudonymize import SYNTHETIC_DEV_KEY; print(SYNTHETIC_DEV_KEY)')"
+          export ML_SERVICE_JWT_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+          python -m monitoring.releases init
+          python -m monitoring.releases serve &
+          supervisor=$!
+          trap 'kill "$supervisor"; wait "$supervisor" || true' EXIT
+          python monitoring/retrain.py --trigger "$TRIGGER"

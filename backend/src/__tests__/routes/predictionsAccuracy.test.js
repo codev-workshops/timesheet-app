@@ -87,6 +87,24 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
+test('COD-18 QE03/QE12: COD-13 matches the operator fixture and Express mounts no operator routes', async () => {
+  try {
+    await database.initializeDatabase();
+    const db = database.getDatabase();
+    await seedClients(db);
+    for (const hours of [2, 2.5, 2.75]) {
+      await seedEntry(db, 7, hours, 2);
+    }
+    const client = fixture();
+    const response = await client.get(ACCURACY).query({ modelVersion: VERSION }).expect(200);
+    expect(response.body).toMatchObject({ count: 3, mae: 0.4167, withinHalfHourRate: 0.6667, toleranceHours: 0.5 });
+    await client.get('/api/operator/prediction-histogram').set('x-user-email', A).expect(404);
+    await client.get('/api/metrics').expect(404);
+  } finally {
+    await database.closeDatabase();
+  }
+});
+
 describe.each([
   ['backend', () => database, 'backend/src/server.js'],
   ['Docker', () => loadSource(dockerInitPath), dockerServerPath]

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import hmac
 import json
 import logging
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from threading import BoundedSemaphore
 from typing import Callable
 
@@ -27,6 +28,7 @@ from timesheet_ml.training import prediction_bounds, round_hours
 from . import auth, schemas
 from .artifact import ArtifactError, LoadedModel, load_artifact
 from .config import Settings
+from .histogram import PredictionHistogram
 from .limits import FixedWindowLimiter
 
 MAX_BODY_BYTES = 16 * 1024
@@ -69,6 +71,7 @@ class ServiceState:
     pseudonymizer: Pseudonymizer | None = None
     executor: ThreadPoolExecutor | None = None
     slots: BoundedSemaphore | None = None
+    histogram: PredictionHistogram = field(default_factory=PredictionHistogram)
 
     @property
     def health_reason(self) -> str | None:
@@ -83,6 +86,7 @@ class ServiceState:
         return self.model.version if self.model else None
 
     def load(self) -> None:
+        self.histogram.reset()
         if self.settings.pseudonym_configured:
             self.pseudonymizer = Pseudonymizer(self.settings.pseudonym_key)
         try:
@@ -120,6 +124,13 @@ class RequestContextMiddleware:
                 headers = [(k, v) for k, v in message.get("headers", []) if k.lower() != b"x-request-id"]
                 message = {**message, "headers": [*headers, (b"x-request-id", request_id.encode())]}
             await send(message)
+            if (
+                message["type"] == "http.response.body"
+                and not message.get("more_body")
+                and status["code"] == 200
+                and "prediction_hours" in scope
+            ):
+                self.state.histogram.record(self.state.clock(), self.state.model_version, scope.pop("prediction_hours"))
 
         try:
             await self.app(scope, receive, send_with_id)
@@ -271,6 +282,30 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
             "library_versions": {"python": str(meta["python"]), "sklearn": str(meta["sklearn"])},
         }
 
+    @app.get("/operator/prediction-histogram", include_in_schema=False)
+    async def prediction_histogram(request: Request):
+        if not settings.operator_token:
+            raise _Reject(503, {"error": "Operator access unavailable"})
+        if "x-user-email" in request.headers:
+            raise _Reject(403, {"error": "Forbidden"})
+        credentials = request.headers.getlist("authorization")
+        if not credentials:
+            raise _Reject(401, {"error": "Unauthorized"})
+        try:
+            token = auth.bearer_token(credentials)
+        except auth.AuthError:
+            raise _Reject(403, {"error": "Forbidden"}) from None
+        if not hmac.compare_digest(token.encode(), settings.operator_token.encode()):
+            raise _Reject(403, {"error": "Forbidden"})
+        if settings.auth_configured:
+            try:
+                auth.verify(token, settings.jwt_secret, state.clock())
+            except auth.AuthError:
+                pass
+            else:
+                raise _Reject(403, {"error": "Forbidden"})
+        return state.histogram.report(state.clock(), state.model_version)
+
     @app.post(
         "/predict",
         response_model=None,
@@ -327,6 +362,7 @@ def create_app(settings: Settings | None = None, clock: Callable[[], float] = ti
             "user_key": tenant_key,
         }
         predicted, lower, upper = await _infer(state, tenant_model, features, identity.sub)
+        request.scope["prediction_hours"] = predicted
         return {
             "predicted_hours": predicted,
             "lower": lower,

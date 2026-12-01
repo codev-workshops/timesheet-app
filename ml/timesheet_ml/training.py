@@ -24,6 +24,7 @@ from sklearn.preprocessing import FunctionTransformer
 from threadpoolctl import threadpool_limits
 
 from .data.build_dataset import BuildConfig, build_dataset
+from .data.synthetic import SyntheticConfig
 from .features.pipeline import FeatureConfig, build_model_pipeline, get_feature_names
 
 INPUT_SCHEMA = {
@@ -297,8 +298,18 @@ def _report(metadata: dict) -> str:
     return "\n".join(lines)
 
 
-def run(seed: int, output_dir: Path, report: Path, *, dataset_dir: Path | None = None) -> Path:
-    config = BuildConfig(use_synthetic=True, seed=seed, val_start=VALIDATION_START, test_start=TEST_START)
+def run(
+    seed: int,
+    output_dir: Path,
+    report: Path,
+    *,
+    dataset_dir: Path | None = None,
+    synthetic: SyntheticConfig | None = None,
+    val_start: str = VALIDATION_START,
+    test_start: str = TEST_START,
+) -> Path:
+    synthetic = synthetic or SyntheticConfig(seed=seed)
+    config = BuildConfig(use_synthetic=True, seed=seed, val_start=val_start, test_start=test_start, synthetic=synthetic)
     if dataset_dir is not None:
         config.output_dir = dataset_dir
     dataset = build_dataset(config)
@@ -316,6 +327,10 @@ def run(seed: int, output_dir: Path, report: Path, *, dataset_dir: Path | None =
         "artifact_sha256": digest,
         "dataset_version": card["version"],
         "dataset_source": card["source"],
+        "dataset_sha256": {file["name"]: file["sha256"] for file in card["files"]},
+        "synthetic_config": asdict(synthetic),
+        "dataset_end": card["overall"]["date_max"],
+        "calibration_end": card["splits"]["validation"]["date_max"],
         "seed": seed,
         "split": card["split"],
         "estimator": TENANT_MODEL,
