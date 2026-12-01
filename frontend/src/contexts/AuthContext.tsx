@@ -1,6 +1,8 @@
 import React, { useState, useEffect, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { type User } from '../types/api';
 import apiClient from '../api/client';
+import { clearPredictionQueries, resumePredictionsAfterLogin } from '../hooks/predictionQueryState';
 import { AuthContext, type AuthContextType } from './AuthContextValue';
 
 interface AuthProviderProps {
@@ -8,6 +10,7 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -33,8 +36,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const login = async (email: string) => {
     try {
       const response = await apiClient.login(email);
+      if (user && user.email !== response.user.email) clearPredictionQueries(queryClient);
       setUser(response.user);
       localStorage.setItem('userEmail', email);
+      resumePredictionsAfterLogin();
     } catch (error) {
       console.error('Login failed:', error);
       throw error;
@@ -44,6 +49,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const logout = () => {
     setUser(null);
     localStorage.removeItem('userEmail');
+    clearPredictionQueries(queryClient);
   };
 
   const value: AuthContextType = {

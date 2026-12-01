@@ -1,16 +1,60 @@
-import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
+import axios, { type AxiosAdapter, type AxiosInstance, type AxiosResponse } from 'axios';
+import type { PredictDurationRequest, PredictDurationResponse } from '../types/api';
+import { PredictionError } from './predictionError';
 
 // Use empty string to make requests relative to the current origin
 // Vite proxy will forward /api requests to the backend
 const API_BASE_URL = '';
 
-class ApiClient {
+function isQuarterHour(value: unknown): value is number {
+  return typeof value === 'number' && value >= 0.25 && value <= 24 && Number.isInteger(value * 4);
+}
+
+function isDurationPrediction(body: unknown): body is PredictDurationResponse {
+  if (typeof body !== 'object' || body === null || Object.keys(body).length !== 6) {
+    return false;
+  }
+  const keys = ['predictedHours', 'lowerHours', 'upperHours', 'intervalLevel', 'confidence', 'modelVersion'] as const;
+  if (!keys.every(key => Object.hasOwn(body, key))) return false;
+  const { predictedHours, lowerHours, upperHours, intervalLevel, confidence, modelVersion } =
+    body as Record<(typeof keys)[number], unknown>;
+  return isQuarterHour(predictedHours) && isQuarterHour(lowerHours) && isQuarterHour(upperHours) &&
+    lowerHours <= predictedHours && predictedHours <= upperHours &&
+    typeof intervalLevel === 'number' && intervalLevel > 0 && intervalLevel < 1 &&
+    (confidence === null || (typeof confidence === 'number' && Number.isFinite(confidence))) &&
+    typeof modelVersion === 'string' && modelVersion.trim().length > 0;
+}
+
+function toPredictionError(error: unknown): PredictionError {
+  if (axios.isCancel(error)) return new PredictionError('aborted');
+  if (!axios.isAxiosError(error)) return new PredictionError('unavailable');
+  switch (error.response?.status) {
+    case 400:
+    case 413:
+    case 415:
+      return new PredictionError('invalid_request');
+    case 401:
+      return new PredictionError('unauthorized');
+    case 404:
+      return new PredictionError('not_found');
+    case 429: {
+      const header = Object.entries(error.response.headers).find(([name]) => name.toLowerCase() === 'retry-after')?.[1];
+      const seconds = typeof header === 'string' && /^\d+$/.test(header.trim()) ? Number(header) : NaN;
+      return new PredictionError('rate_limited', Number.isSafeInteger(seconds) && seconds >= 1 ? seconds : undefined);
+    }
+    default:
+      return new PredictionError('unavailable');
+  }
+}
+
+export class ApiClient {
   private client: AxiosInstance;
 
-  constructor() {
+  constructor(adapter?: AxiosAdapter) {
     this.client = axios.create({
       baseURL: API_BASE_URL,
       timeout: 10000,
+      adapter,
       headers: {
         'Content-Type': 'application/json',
       },
@@ -110,6 +154,24 @@ class ApiClient {
 
   async deleteWorkEntry(id: number) {
     const response = await this.client.delete(`/api/work-entries/${id}`);
+    return response.data;
+  }
+
+  async predictDuration(
+    { description, clientId, date }: PredictDurationRequest,
+    { signal }: { signal?: AbortSignal } = {},
+  ): Promise<PredictDurationResponse> {
+    const body: PredictDurationRequest = { description: description.trim() };
+    if (typeof clientId === 'number' && clientId > 0 && Number.isInteger(clientId)) body.clientId = clientId;
+    if (date) body.date = date;
+
+    let response: AxiosResponse<unknown>;
+    try {
+      response = await this.client.post<unknown>('/api/predictions/duration', body, { signal, timeout: 2000 });
+    } catch (error) {
+      throw toPredictionError(error);
+    }
+    if (!isDurationPrediction(response.data)) throw new PredictionError('unavailable');
     return response.data;
   }
 

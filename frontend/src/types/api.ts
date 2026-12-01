@@ -63,6 +63,21 @@ export interface UpdateWorkEntryRequest {
   date?: string;
 }
 
+export interface PredictDurationRequest {
+  description: string;
+  clientId?: number | null;
+  date?: string | null;
+}
+
+export interface PredictDurationResponse {
+  predictedHours: number;
+  lowerHours: number;
+  upperHours: number;
+  intervalLevel: number;
+  confidence: number | null;
+  modelVersion: string;
+}
+
 export interface LoginRequest {
   email: string;
 }

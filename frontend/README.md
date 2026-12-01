@@ -1,3 +1,11 @@
+# Duration suggestions (synthetic development and QE only)
+
+`usePredictDuration({ description, clientId?, date?, enabled = true })` requests a suggestion from the same-origin `POST /api/predictions/duration`. It waits 500 ms for input to settle and requires 3–1000 trimmed characters. Pass a local `YYYY-MM-DD` date (see `toLocalDateString`) or omit it. Requests time out after 2000 ms and do not retry. A 429 pauses all prediction requests in the tab for `Retry-After` seconds, or 30 seconds if the header is invalid.
+
+The result is a TanStack Query result with `isDebouncing`. Suggestions are cached only in memory, fresh for 60 seconds, and cleared on logout or a 401. A 401 blocks predictions until login succeeds. Errors are `unavailable`, `rate_limited`, `invalid_request`, `not_found`, `unauthorized`, or `aborted`; there is no fallback suggestion. The prediction and bounds are in quarter-hour increments; `intervalLevel` is a fraction (0.9 today), and `confidence` is currently null.
+
+Do not use with real tenant data or expose the feature in production. Run the unit tests with `npm test`.
+
 # React + TypeScript + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
