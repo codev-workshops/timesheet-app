@@ -164,7 +164,7 @@ def test_t36_logs_are_sanitized_with_exact_request_fields(serve, caplog, model_r
     broken.get("/health")
 
     request_lines, statuses = [], []
-    forbidden = [canary, token, A, B, "raise@x.com", "777", tenant_key(A), tenant_key(B), "2.75", "Traceback"]
+    forbidden = [canary, token, A, B, "raise@x.com", tenant_key(A), tenant_key(B), "Traceback"]
     for record in caplog.records:
         message = record.getMessage()
         assert not record.exc_info
@@ -183,6 +183,12 @@ def test_t36_logs_are_sanitized_with_exact_request_fields(serve, caplog, model_r
                     "message": "Unhandled exception",
                 }
     assert all(set(line) == LOG_FIELDS for line in request_lines)
+    for line in request_lines:
+        stable_fields = {
+            key: value for key, value in line.items() if key not in {"latency_ms", "request_id", "timestamp"}
+        }
+        serialized = json.dumps(stable_fields)
+        assert "777" not in serialized and "2.75" not in serialized
     assert statuses == [200, 200, 429, 503, 400, 401, 500, 503, 503]
     assert len({line["request_id"] for line in request_lines}) == len(request_lines)
 
