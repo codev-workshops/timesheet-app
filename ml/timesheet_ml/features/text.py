@@ -72,7 +72,11 @@ def coerce_description(value, max_chars: int = MAX_DESCRIPTION_CHARS) -> str:
     """Coerce any input value to a Unicode-normalized string bounded by ``max_chars``."""
     if is_missing(value):
         return ""
-    text = _truncate_without_partial_placeholder(str(value), max_chars)
+    text = str(value)
+    # Pre-bound oversized strings before NFKC while keeping enough lookahead to detect
+    # any fullwidth/Unicode placeholder straddling ``max_chars``.
+    if max_chars is not None and max_chars >= 0 and len(text) > max_chars + _MAX_PLACEHOLDER_LEN:
+        text = text[: max_chars + _MAX_PLACEHOLDER_LEN]
     text = unicodedata.normalize("NFKC", text)
     # Strip control and format characters (e.g. zero-width space, BOM) while keeping whitespace.
     text = "".join(" " if unicodedata.category(ch) in ("Cc", "Cf") else ch for ch in text)

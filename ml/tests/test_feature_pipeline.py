@@ -232,3 +232,59 @@ class TestQeRegressions:
         )
         assert preds.shape == (3,)
         assert np.all(np.isfinite(preds))
+
+    def test_serialized_pipeline_date_parity_invalid_vs_omitted(self, tmp_path):
+        train_df = pd.DataFrame(
+            {
+                "description": [
+                    "Implement billing endpoint",
+                    "Review billing pull request",
+                    "Write billing unit tests",
+                    "Deploy billing service",
+                ],
+                "client_key": ["client_a1"] * 4,
+                "department": ["Engineering"] * 4,
+                "date": ["2025-01-01", "2025-01-01", "2025-01-02", "2025-01-05"],
+                "user_key": ["user_a"] * 4,
+            }
+        )
+        y = np.array([2.0, 6.0, 10.0, 1.0])
+
+        model_pipe = build_model_pipeline(Ridge(alpha=1.0)).fit(train_df, y)
+        reloaded = load_pipeline(save_pipeline(model_pipe, tmp_path / "date_parity.joblib"))
+        feat_pipe = reloaded.named_steps["features"]
+        names = get_feature_names(reloaded)
+        hist_mean_idx = names.index("user_history__user_hist_mean")
+        hist_flag_idx = names.index("user_history__user_has_history")
+
+        base_payload = {
+            "description": "Fix billing bug",
+            "client_key": "client_a1",
+            "department": "Engineering",
+            "user_key": "user_a",
+        }
+
+        def _to_dense(mat):
+            return mat.toarray() if hasattr(mat, "toarray") else np.asarray(mat)
+
+        # Three equivalent COD-8 UTC representations of 2025-01-02 -> identical features & predictions, history [4.0, 1.0].
+        equiv_rows = [
+            {**base_payload, "date": "2025-01-02"},
+            {**base_payload, "date": "2025-01-01T23:30:00-02:00"},
+            {**base_payload, "date": 1735776000000},
+        ]
+        X_equiv = _to_dense(feat_pipe.transform(equiv_rows))
+        preds_equiv = reloaded.predict(equiv_rows)
+        assert np.array_equal(X_equiv[0], X_equiv[1])
+        assert np.array_equal(X_equiv[0], X_equiv[2])
+        assert np.allclose(X_equiv[0, [hist_mean_idx, hist_flag_idx]], [4.0, 1.0])
+        assert np.array_equal(preds_equiv[0], preds_equiv[1])
+        assert np.array_equal(preds_equiv[0], preds_equiv[2])
+
+        # Supplied invalid date explicitly cold-starts [0.0, 0.0] (never silently uses full history).
+        X_invalid = _to_dense(feat_pipe.transform([{**base_payload, "date": "invalid"}]))
+        assert np.allclose(X_invalid[0, [hist_mean_idx, hist_flag_idx]], [0.0, 0.0])
+
+        # Omitted date uses the documented frozen full training history [4.75, 1.0].
+        X_omitted = _to_dense(feat_pipe.transform([base_payload]))
+        assert np.allclose(X_omitted[0, [hist_mean_idx, hist_flag_idx]], [4.75, 1.0])

@@ -4,6 +4,7 @@ import pytest
 
 from timesheet_ml.features.auxiliary import (
     CANONICAL_COLUMNS,
+    INVALID_DATE_TOKEN,
     MISSING_TOKEN,
     DescriptionStatsEncoder,
     InputFrameAdapter,
@@ -41,8 +42,28 @@ class TestInputFrameAdapter:
         assert out.loc[1, "date"] == "2025-01-06"
         assert out.loc[1, "department"] == "Other"
         assert np.isnan(out.loc[2, "weekday"])
-        assert out.loc[2, "date"] == ""
+        assert out.loc[2, "date"] == INVALID_DATE_TOKEN
         assert out.loc[2, "department"] == "Unknown"
+
+    def test_utc_offset_epoch_ms_and_invalid_date_parsing(self):
+        adapter = InputFrameAdapter()
+        rows = [
+            {"description": "A", "date": "2025-01-02"},
+            {"description": "B", "date": "2025-01-01T23:30:00-02:00"},
+            {"description": "C", "date": 1735776000000},
+            {"description": "D", "date": "1735776000000"},
+            {"description": "E", "date": np.int64(1735776000000)},
+            {"description": "F", "date": True},
+            {"description": "G", "date": 10**20},
+            {"description": "H", "date": "   "},
+        ]
+        out = adapter.transform(rows)
+        for idx in range(5):
+            assert out.loc[idx, "date"] == "2025-01-02"
+            assert out.loc[idx, "weekday"] == 3.0
+        assert out.loc[5, "date"] == INVALID_DATE_TOKEN
+        assert out.loc[6, "date"] == INVALID_DATE_TOKEN
+        assert out.loc[7, "date"] == ""
 
     def test_nullable_pandas_pd_na_across_all_columns(self):
         df = pd.DataFrame(
@@ -199,11 +220,23 @@ class TestUserHistoricalMeanEncoder:
 
         # Undated training rows get cold-start during fit_transform, frozen mean during transform.
         enc_undated = UserHistoricalMeanEncoder()
-        ft = enc_undated.fit_transform(["user_a", "user_a"], [2.0, 8.0])
+        ft = enc_undated.fit_transform(pd.DataFrame({"user_key": ["user_a", "user_a"]}), [2.0, 8.0])
         assert np.allclose(ft, [[0.0, 0.0], [0.0, 0.0]])
-        assert np.allclose(enc_undated.transform(["user_a"]), [[5.0, 1.0]])
+        assert np.allclose(enc_undated.transform(np.array([["user_a"]])), [[5.0, 1.0]])
+        # Undated user queried with a dated row still cold-starts (no dated history).
+        assert np.allclose(enc_undated.transform(np.array([["user_a", "2025-01-05"]])), [[0.0, 0.0]])
+        # Non-standard 2-column DataFrame works positionally too.
+        enc_pos = UserHistoricalMeanEncoder().fit(
+            pd.DataFrame({"u": ["user_a"], "d": [np.float64(1735689600000.0)]}), [4.0]
+        )
+        assert np.allclose(enc_pos.transform(np.array([["user_a", "2025-01-02"]])), [[4.0, 1.0]])
+        assert np.allclose(enc_pos.transform(np.array([["user_a", INVALID_DATE_TOKEN]])), [[0.0, 0.0]])
 
         with pytest.raises(ValueError, match="smoothing"):
             UserHistoricalMeanEncoder(smoothing=-1.0).fit(["user_a"], [1.0])
         with pytest.raises(ValueError, match="mismatch"):
             UserHistoricalMeanEncoder().fit(["user_a", "user_b"], [1.0])
+        with pytest.raises(ValueError, match="1 or 2 columns"):
+            UserHistoricalMeanEncoder().transform(pd.DataFrame({"a": [1], "b": [2], "c": [3]}))
+        with pytest.raises(ValueError, match="1 or 2 columns"):
+            UserHistoricalMeanEncoder().transform(np.zeros((1, 3)))

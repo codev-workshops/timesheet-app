@@ -45,6 +45,21 @@ class TestNormalizeDescription:
         before_cut = "q" * 990 + " <EMAIL> trailing words past cutoff"
         assert "tok_email" in normalize_description(before_cut).split()
 
+    def test_fullwidth_nfkc_placeholder_at_1000_char_cutoff(self):
+        # Fullwidth '＜ＥＭＡＩＬ＞' straddling the 1000-char boundary must not emit 'emai' after NFKC.
+        fullwidth_cut = "q" * 995 + "\uff1c\uff25\uff2d\uff21\uff29\uff2c\uff1e"
+        out = normalize_description(fullwidth_cut)
+        assert out == "q" * 995
+        assert "emai" not in out
+
+        # With trailing text past the cutoff too.
+        fullwidth_cut_trailing = fullwidth_cut + " trailing text"
+        assert normalize_description(fullwidth_cut_trailing) == "q" * 995
+
+        # Fullwidth placeholder fitting completely within 1000 chars normalizes to tok_email.
+        fullwidth_fit = "q" * (MAX_DESCRIPTION_CHARS - len("<EMAIL>")) + "\uff1c\uff25\uff2d\uff21\uff29\uff2c\uff1e"
+        assert normalize_description(fullwidth_fit) == ("q" * (MAX_DESCRIPTION_CHARS - len("<EMAIL>")) + " tok_email")
+
     def test_stop_words_only_becomes_empty(self):
         assert normalize_description("the and of to in for with on at") == ""
         kept = normalize_description("the and of to", remove_stop_words=False)
@@ -145,6 +160,11 @@ class TestSafeTfidfVectorizer:
         assert list(vec.get_feature_names_out()) == []
         X_test = vec.transform(["fix billing bug", ""])
         assert X_test.shape == (2, 0)
+
+        vec_fit = SafeTfidfVectorizer(analyzer="word", lowercase=False).fit(["", ""])
+        assert vec_fit.transform(["hello"]).shape == (1, 0)
+        vec_nonempty = SafeTfidfVectorizer(analyzer="word", lowercase=False).fit(["fix billing bug"])
+        assert vec_nonempty.transform(["fix"]).shape == (1, 3)
 
 
 class TestSentenceEmbeddingTransformer:

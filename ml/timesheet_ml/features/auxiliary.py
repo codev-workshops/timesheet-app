@@ -4,15 +4,18 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections.abc import Mapping, Sequence
+from datetime import date
 
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 
 from ..data.clean import normalize_department
+from ..data.extract import normalize_date
 from .text import MAX_DESCRIPTION_CHARS, coerce_description, has_number, has_ticket_id, is_missing
 
 MISSING_TOKEN = "__missing__"
+INVALID_DATE_TOKEN = "__invalid_date__"
 CANONICAL_COLUMNS = ("description", "client_key", "department", "weekday", "date", "user_key")
 
 
@@ -40,26 +43,44 @@ def _clean_key(value, *, default: str) -> str:
 
 
 def _parse_date_str(value) -> str:
+    """Normalize a date using COD-8's UTC/epoch-ms contract.
+
+    Returns ``""`` when omitted/missing, ``"YYYY-MM-DD"`` when valid, or
+    :data:`INVALID_DATE_TOKEN` when a non-empty value cannot be parsed.
+    """
     if is_missing(value):
         return ""
-    ts = pd.to_datetime(value, errors="coerce")
-    if pd.isna(ts):
-        return ""
-    return ts.strftime("%Y-%m-%d")
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return ""
+        if stripped == INVALID_DATE_TOKEN:
+            return INVALID_DATE_TOKEN
+        value = stripped
+    elif isinstance(value, (bool, np.bool_)):
+        return INVALID_DATE_TOKEN
+    elif isinstance(value, np.integer):
+        value = int(value)
+    elif isinstance(value, np.floating):
+        value = float(value)
+    try:
+        parsed = normalize_date(value)
+    except (OverflowError, OSError, ValueError):
+        return INVALID_DATE_TOKEN
+    return parsed if parsed is not None else INVALID_DATE_TOKEN
 
 
 def _parse_weekday(weekday_val, date_val) -> float:
-    if not is_missing(weekday_val):
+    if not is_missing(weekday_val) and not isinstance(weekday_val, (bool, np.bool_)):
         try:
             day = int(float(weekday_val))
             if 0 <= day <= 6:
                 return float(day)
         except (TypeError, ValueError):
             pass
-    if not is_missing(date_val):
-        ts = pd.to_datetime(date_val, errors="coerce")
-        if pd.notna(ts):
-            return float(ts.weekday())
+    parsed_date = _parse_date_str(date_val)
+    if parsed_date and parsed_date != INVALID_DATE_TOKEN:
+        return float(date.fromisoformat(parsed_date).weekday())
     return float("nan")
 
 
@@ -276,7 +297,7 @@ class UserHistoricalMeanEncoder(BaseEstimator, TransformerMixin):
 
         per_user_days: dict[str, dict[str, list[float]]] = {}
         for u, d, target in zip(users, dates, y_arr):
-            if not u or not np.isfinite(target):
+            if not u or not np.isfinite(target) or d == INVALID_DATE_TOKEN:
                 continue
             val = float(target)
             self.user_total_sums_[u] = self.user_total_sums_.get(u, 0.0) + val
@@ -314,7 +335,7 @@ class UserHistoricalMeanEncoder(BaseEstimator, TransformerMixin):
         m = float(self.smoothing)
 
         for i, (u, d) in enumerate(zip(users, dates)):
-            if not u or u not in self.user_total_counts_:
+            if not u or u not in self.user_total_counts_ or d == INVALID_DATE_TOKEN:
                 out[i, 0] = prior
                 out[i, 1] = 0.0
                 continue
