@@ -17,6 +17,8 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import apiClient from '../api/client';
+import PredictionAccuracyCard from '../components/PredictionAccuracyCard';
+import { formatEntryDate } from '../utils/date';
 
 const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -69,8 +71,7 @@ const DashboardPage: React.FC = () => {
 
       <Grid container spacing={3} sx={{ mb: 4 }}>
         {statsCards.map((stat, index) => (
-          // @ts-expect-error - MUI Grid item prop type issue
-          <Grid item xs={12} sm={6} md={4} key={index}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }} key={index}>
             <Card
               sx={{
                 cursor: 'pointer',
@@ -107,6 +108,9 @@ const DashboardPage: React.FC = () => {
             </Card>
           </Grid>
         ))}
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+          <PredictionAccuracyCard />
+        </Grid>
       </Grid>
 
       <Grid container spacing={3}>
@@ -125,11 +129,11 @@ const DashboardPage: React.FC = () => {
               </Button>
             </Box>
             {recentEntries.length > 0 ? (
-              recentEntries.map((entry: { id: number; client_name: string; hours: number; date: string; description?: string }) => (
+              recentEntries.map((entry: { id: number; client_name: string; hours: number; date: string | number; description?: string }) => (
                 <Box key={entry.id} sx={{ mb: 2, pb: 2, borderBottom: '1px solid #eee' }}>
                   <Typography variant="subtitle1">{entry.client_name}</Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {entry.hours} hours - {new Date(entry.date).toLocaleDateString()}
+                    {entry.hours} hours - {formatEntryDate(entry.date)}
                   </Typography>
                   {entry.description && (
                     <Typography variant="body2" sx={{ mt: 1 }}>

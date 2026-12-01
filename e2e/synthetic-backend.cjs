@@ -1,7 +1,10 @@
 const { createApp } = require('../backend/src/server');
 const { initializeDatabase } = require('../backend/src/database/init');
 
-const syntheticUsers = new Set(['cod15-success@example.com', 'cod15-unavailable@example.com']);
+const syntheticUsers = new Set([
+  'cod15-success@example.com', 'cod15-unavailable@example.com',
+  'cod16-values@example.com', 'cod16-empty@example.com', 'cod16-loading@example.com', 'cod16-unavailable@example.com',
+]);
 
 function syntheticIdentity(req, res, next) {
   const email = req.get('x-user-email');

@@ -12,3 +12,11 @@ describe('QE10: local calendar dates', () => {
     expect(toLocalDateString(new Date('invalid'))).toBeNull();
   });
 });
+
+describe('COD-16 QE09: entry dates', () => {
+  it('formats YYYY-MM-DD and epoch-millisecond leap days as the same calendar date', async () => {
+    const { formatEntryDate } = await import('./date');
+    expect(formatEntryDate('2024-02-29')).toBe('02/29/2024');
+    expect(formatEntryDate(Date.UTC(2024, 1, 29))).toBe('02/29/2024');
+  });
+});

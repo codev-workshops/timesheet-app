@@ -35,6 +35,7 @@ import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
 import { format, isValid, parseISO } from 'date-fns';
 import apiClient from '../api/client';
+import { predictionAccuracyKey } from '../hooks/usePredictionAccuracy';
 import { usePredictDuration } from '../hooks/usePredictDuration';
 import type { CreateWorkEntryRequest, PredictDurationResponse, UpdateWorkEntryRequest, WorkEntry } from '../types/api';
 
@@ -82,6 +83,7 @@ const WorkEntriesPage: React.FC = () => {
       apiClient.createWorkEntry(entryData),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['workEntries'] });
+      queryClient.invalidateQueries({ queryKey: predictionAccuracyKey });
       handleClose();
     },
     onError: (err: unknown) => {
@@ -95,6 +97,7 @@ const WorkEntriesPage: React.FC = () => {
       apiClient.updateWorkEntry(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['workEntries'] });
+      queryClient.invalidateQueries({ queryKey: predictionAccuracyKey });
       handleClose();
     },
     onError: (err: unknown) => {
@@ -107,6 +110,7 @@ const WorkEntriesPage: React.FC = () => {
     mutationFn: (id: number) => apiClient.deleteWorkEntry(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['workEntries'] });
+      queryClient.invalidateQueries({ queryKey: predictionAccuracyKey });
     },
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };

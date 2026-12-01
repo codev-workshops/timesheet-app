@@ -29,7 +29,9 @@ import {
 } from '@mui/icons-material';
 import { useQuery } from '@tanstack/react-query';
 import apiClient from '../api/client';
-import { type ClientReport } from '../types/api';
+import PredictionAccuracyByClientTable from '../components/PredictionAccuracyByClientTable';
+import { formatAccuracyHours } from '../utils/accuracyFormat';
+import { formatEntryDate } from '../utils/date';
 
 const ReportsPage: React.FC = () => {
   const [selectedClientId, setSelectedClientId] = useState<number>(0);
@@ -40,14 +42,13 @@ const ReportsPage: React.FC = () => {
     queryFn: () => apiClient.getClients(),
   });
 
-  const { data: reportData, isLoading: reportLoading } = useQuery({
+  const { data: report, isLoading: reportLoading, isError: reportError } = useQuery({
     queryKey: ['clientReport', selectedClientId],
     queryFn: () => apiClient.getClientReport(selectedClientId),
     enabled: selectedClientId > 0,
   });
 
   const clients = clientsData?.clients || [];
-  const report = reportData as ClientReport | undefined;
 
   const handleExportCsv = async () => {
     if (!selectedClientId) return;
@@ -174,6 +175,12 @@ const ReportsPage: React.FC = () => {
             </Box>
           )}
 
+          {selectedClient && reportError && (
+            <Alert severity="warning" sx={{ mb: 3 }}>
+              The client report is unavailable.
+            </Alert>
+          )}
+
           {selectedClient && report && (
             <>
                 <Grid container spacing={3} sx={{ mb: 3 }}>
@@ -222,6 +229,7 @@ const ReportsPage: React.FC = () => {
                       <TableRow>
                         <TableCell>Date</TableCell>
                         <TableCell>Hours</TableCell>
+                        <TableCell>Predicted</TableCell>
                         <TableCell>Description</TableCell>
                         <TableCell>Created</TableCell>
                       </TableRow>
@@ -232,7 +240,7 @@ const ReportsPage: React.FC = () => {
                           <TableRow key={entry.id}>
                             <TableCell>
                               <Typography variant="body2">
-                                {new Date(entry.date).toLocaleDateString()}
+                                {formatEntryDate(entry.date)}
                               </Typography>
                             </TableCell>
                             <TableCell>
@@ -241,6 +249,11 @@ const ReportsPage: React.FC = () => {
                                 color="primary" 
                                 variant="outlined" 
                               />
+                            </TableCell>
+                            <TableCell>
+                              <Typography variant="body2">
+                                {entry.predicted_hours != null ? formatAccuracyHours(entry.predicted_hours) : '—'}
+                              </Typography>
                             </TableCell>
                             <TableCell>
                               {entry.description ? (
@@ -260,7 +273,7 @@ const ReportsPage: React.FC = () => {
                         ))
                       ) : (
                         <TableRow>
-                          <TableCell colSpan={4} align="center">
+                          <TableCell colSpan={5} align="center">
                             <Typography color="text.secondary" sx={{ py: 3 }}>
                               No work entries found for this client.
                             </Typography>
@@ -281,6 +294,8 @@ const ReportsPage: React.FC = () => {
               </Typography>
             </Paper>
           )}
+
+          <PredictionAccuracyByClientTable clients={clients} selectedClientId={selectedClientId} />
         </>
       )}
     </Box>

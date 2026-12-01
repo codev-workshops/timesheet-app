@@ -1,11 +1,15 @@
 import axios, { type AxiosAdapter, type AxiosInstance, type AxiosResponse } from 'axios';
 import type {
+  ClientReport,
   CreateWorkEntryRequest,
   PredictDurationRequest,
   PredictDurationResponse,
+  PredictionAccuracy,
+  PredictionAccuracyByClient,
   UpdateWorkEntryRequest,
 } from '../types/api';
 import { PredictionError } from './predictionError';
+import { accuracyUnavailable } from '../utils/accuracyFormat';
 
 // Use empty string to make requests relative to the current origin
 // Vite proxy will forward /api requests to the backend
@@ -28,6 +32,42 @@ function isDurationPrediction(body: unknown): body is PredictDurationResponse {
     typeof intervalLevel === 'number' && intervalLevel > 0 && intervalLevel < 1 &&
     (confidence === null || (typeof confidence === 'number' && Number.isFinite(confidence))) &&
     typeof modelVersion === 'string' && modelVersion.trim().length > 0;
+}
+
+function hasExactKeys(body: unknown, keys: readonly string[]): body is Record<string, unknown> {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
+  const own = Object.keys(body);
+  return own.length === keys.length && keys.every(key => Object.hasOwn(body, key));
+}
+
+const isCount = (value: unknown, min: number): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= min;
+const isHours = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const isRate = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
+
+const accuracyKeys = ['count', 'mae', 'withinHalfHourRate', 'toleranceHours', 'modelVersion', 'byClient'] as const;
+const accuracyClientKeys = ['clientId', 'count', 'mae', 'withinHalfHourRate'] as const;
+
+function isAccuracyByClient(item: unknown): item is PredictionAccuracyByClient {
+  return hasExactKeys(item, accuracyClientKeys) && isCount(item.clientId, 1) && isCount(item.count, 1) &&
+    isHours(item.mae) && isRate(item.withinHalfHourRate);
+}
+
+function isPredictionAccuracy(body: unknown, modelVersion: string | null): body is PredictionAccuracy {
+  if (!hasExactKeys(body, accuracyKeys)) return false;
+  const { count, mae, withinHalfHourRate, toleranceHours, byClient } = body;
+  if (!isCount(count, 0) || toleranceHours !== 0.5 || body.modelVersion !== modelVersion) return false;
+  if (!Array.isArray(byClient) || !byClient.every(isAccuracyByClient)) return false;
+  if (count === 0) return mae === null && withinHalfHourRate === null && byClient.length === 0;
+
+  let total = 0;
+  for (const [index, item] of byClient.entries()) {
+    if (index > 0 && item.clientId <= byClient[index - 1].clientId) return false;
+    total += item.count;
+  }
+  return isHours(mae) && isRate(withinHalfHourRate) && total === count;
 }
 
 function toPredictionError(error: unknown): PredictionError {
@@ -183,9 +223,25 @@ export class ApiClient {
     return response.data;
   }
 
+  async getPredictionAccuracy({ modelVersion }: { modelVersion?: string | null } = {}): Promise<PredictionAccuracy> {
+    const version = modelVersion?.trim() || null;
+    let response: AxiosResponse<unknown>;
+    try {
+      response = await this.client.get<unknown>(
+        '/api/predictions/accuracy',
+        version === null ? undefined : { params: { modelVersion: version } },
+      );
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 401) throw new Error('Unauthorized');
+      throw new Error(accuracyUnavailable);
+    }
+    if (!isPredictionAccuracy(response.data, version)) throw new Error(accuracyUnavailable);
+    return response.data;
+  }
+
   // Report endpoints
-  async getClientReport(clientId: number) {
-    const response = await this.client.get(`/api/reports/client/${clientId}`);
+  async getClientReport(clientId: number): Promise<ClientReport> {
+    const response = await this.client.get<ClientReport>(`/api/reports/client/${clientId}`);
     return response.data;
   }
 

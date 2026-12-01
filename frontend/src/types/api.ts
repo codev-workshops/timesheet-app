@@ -30,9 +30,20 @@ export interface WorkEntryWithClient extends WorkEntry {
   client_name: string;
 }
 
+export interface ClientReportEntry {
+  id: number;
+  hours: number;
+  description: string | null;
+  date: string | number;
+  created_at: string;
+  updated_at: string;
+  predicted_hours?: number | null;
+  prediction_model_version?: string | null;
+}
+
 export interface ClientReport {
-  client: Client;
-  workEntries: WorkEntry[];
+  client: Pick<Client, 'id' | 'name'>;
+  workEntries: ClientReportEntry[];
   totalHours: number;
   entryCount: number;
 }
@@ -75,6 +86,22 @@ export interface PredictDurationResponse {
   intervalLevel: number;
   confidence: number | null;
   modelVersion: string;
+}
+
+export interface PredictionAccuracyByClient {
+  clientId: number;
+  count: number;
+  mae: number;
+  withinHalfHourRate: number;
+}
+
+export interface PredictionAccuracy {
+  count: number;
+  mae: number | null;
+  withinHalfHourRate: number | null;
+  toleranceHours: number;
+  modelVersion: string | null;
+  byClient: PredictionAccuracyByClient[];
 }
 
 export interface LoginRequest {
