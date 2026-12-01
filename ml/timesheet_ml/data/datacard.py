@@ -67,7 +67,7 @@ def render_markdown(card: dict) -> str:
         "",
         f"- **Source:** {card['source']}",
         f"- **Seed:** {card['seed']}",
-        f"- **Target:** `hours` (actual duration, capped at the training-split p{int(card['cleaning']['outlier_quantile'] * 100)} = {card['hours_cap']}h); `hours_raw` keeps the uncapped value",
+        f"- **Target:** `hours` (actual duration, capped at each user's training-split p{int(card['cleaning']['outlier_quantile'] * 100)}; highest applied cap: {card['hours_cap']}h); `hours_raw` keeps the uncapped value",
         f"- **Split boundaries:** validation from {card['split']['val_start']}, test from {card['split']['test_start']} (time-based, whole days)",
         f"- **Pseudonymization:** {card['pseudonymization']}",
         "",
@@ -97,7 +97,13 @@ def render_markdown(card: dict) -> str:
     lines += ["", "## Files", "", "| file | rows | sha256 |", "|---|---|---|"]
     lines += [f"| {f['name']} | {f['rows']} | `{f['sha256']}` |" for f in card["files"]]
     lines += ["", "## Privacy", ""]
-    lines += [f"- **{k}:** {v}" for k, v in card.get("privacy", {}).items()]
+    for key, value in card.get("privacy", {}).items():
+        if key == "name_lexicon":
+            lines.append(
+                f"- **Name lexicon:** {value['entries']} entries, {value['bytes']} bytes; SHA-256 `{value['sha256']}`"
+            )
+        else:
+            lines.append(f"- **{key}:** {value}")
     lines += ["", "## Limitations", ""]
     lines += [f"- {item}" for item in card.get("limitations", [])]
     lines += ["", "## Columns", ""]

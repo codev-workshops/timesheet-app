@@ -89,6 +89,50 @@ def test_phone_formats_are_scrubbed_and_validated(phone):
 
 
 @pytest.mark.parametrize(
+    ("value", "placeholder"),
+    [
+        ("742 Example Lane, Apt 4B", "<ADDRESS>"),
+        ("19B Test Rd. #12", "<ADDRESS>"),
+        ("GB82 WEST 1234 5698 7654 32", "<IBAN>"),
+        ("DE89370400440532013000", "<IBAN>"),
+        ("qa.person [at] example [dot] com", "<EMAIL>"),
+        ("qa.person (at) example.com", "<EMAIL>"),
+        ("qa.person at example dot com", "<EMAIL>"),
+        ("+1 (202) 555-0100 ext. 902", "<PHONE>"),
+        ("020 7946 0958 extension 77", "<PHONE>"),
+        ("555-1234 x89", "<PHONE>"),
+    ],
+)
+def test_structured_pii_is_fully_removed(value, placeholder):
+    scrubber = build_scrubber([])
+    raw = f"Review {value} today"
+    scrubbed = f"Review {placeholder} today"
+    assert scrubber.find(raw)
+    assert scrubber.scrub(raw) == scrubbed
+    assert scrubber.find(scrubbed) == []
+
+
+def test_validator_flags_extension_left_after_phone_redaction():
+    assert build_scrubber([]).find("Call <PHONE> ext. 902 today") == ["<PHONE> ext. 902"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Upgrade Kubernetes for API deployment",
+        "Release v2025.123.456.7 and 123.456.789",
+        "Upgrade to v12.345.678-rc.1+build.22",
+        "Route traffic to 192.0.2.123.",
+        "Update DNS for 198.51.100.42 and 2001:db8:1234:5678::1",
+    ],
+)
+def test_preserve_technical_descriptions(text):
+    scrubber = build_scrubber([])
+    assert scrubber.scrub(text) == text
+    assert scrubber.find(text) == []
+
+
+@pytest.mark.parametrize(
     "kept",
     [
         "on 2025-01-06 10:30",

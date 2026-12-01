@@ -1,8 +1,10 @@
 """QE regressions for COD-8: split leakage, backend-schema PII, tenant keys, export order and versioning."""
 
+import hashlib
 import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -11,7 +13,8 @@ from timesheet_ml.data import synthetic
 from timesheet_ml.data.build_dataset import BuildConfig, build_dataset
 from timesheet_ml.data.clean import CleaningConfig, clean
 from timesheet_ml.data.extract import SYNTHETIC_MARKER_TABLE, normalize_date
-from timesheet_ml.data.pseudonymize import KEY_ENV_VAR
+from timesheet_ml.data.name_audit import has_person_entity
+from timesheet_ml.data.pseudonymize import KEY_ENV_VAR, build_scrubber
 
 
 def _db_config(db, out, **kw):
@@ -210,3 +213,79 @@ def test_validator_fails_the_build_on_what_the_scrubber_misses(tmp_path, monkeyp
     monkeypatch.setattr(pseudonymize.Scrubber, "scrub", lambda self, text: text)
     with pytest.raises(RuntimeError, match="PII check failed"):
         build_dataset(BuildConfig(use_synthetic=True, synthetic=small_config, output_dir=tmp_path))
+
+
+def test_independent_name_audit_blocks_publish_without_exposing_text(tmp_path, monkeypatch, synthetic_db):
+    monkeypatch.setenv(KEY_ENV_VAR, "test-key")
+    name = "zaymori velnashi"
+    raw = f"{name} replied about the invoice"
+    scrubber = build_scrubber([])
+    assert scrubber.scrub(raw) == raw and not scrubber.find(raw)
+    assert has_person_entity(raw)
+    assert has_person_entity(f"Contact name: {name}")
+    assert has_person_entity("Contact name: <NAME> velnashi")
+    assert not has_person_entity("Triage Elasticsearch Regression on 192.0.2.123")
+    with sqlite3.connect(synthetic_db) as conn:
+        conn.execute("UPDATE work_entries SET description = ? WHERE id = (SELECT MIN(id) FROM work_entries)", (raw,))
+    output = tmp_path / "out"
+    with pytest.raises(RuntimeError, match=r"PII check failed: 1 descriptions flagged") as exc:
+        build_dataset(_db_config(synthetic_db, output))
+    assert name not in str(exc.value)
+    assert not output.exists()
+
+
+def test_other_tenant_identifiers_and_targets_do_not_change_output_rows(tmp_path, monkeypatch):
+    monkeypatch.setenv(KEY_ENV_VAR, "test-key")
+    db = tmp_path / "two-tenants.sqlite"
+    primary, other = "first@example.test", "second@example.test"
+    days = ("2025-01-06", "2025-01-07", "2025-01-08", "2025-01-09")
+    conn = sqlite3.connect(db)
+    with conn:
+        conn.executescript(synthetic._SCHEMA)
+        conn.execute(f"CREATE TABLE {SYNTHETIC_MARKER_TABLE} (seed INTEGER NOT NULL)")
+        conn.executemany("INSERT INTO users (email) VALUES (?)", [(primary,), (other,)])
+        for client_id, owner in enumerate((primary, other), start=1):
+            conn.execute("INSERT INTO clients (id, name, user_email) VALUES (?, 'Acme', ?)", (client_id, owner))
+            conn.executemany(
+                "INSERT INTO work_entries (client_id, user_email, hours, description, date) "
+                "VALUES (?, ?, ?, 'Review Postgres deployment', ?)",
+                [(client_id, owner, hours, day) for hours, day in zip((1, 2, 3, 4), days)],
+            )
+    config = dict(val_start="2025-01-08", test_start="2025-01-09")
+    before = build_dataset(_db_config(db, tmp_path / "before", **config))
+    with conn:
+        conn.execute("UPDATE clients SET name = 'Postgres' WHERE user_email = ?", (other,))
+        conn.execute("UPDATE work_entries SET hours = hours + 10 WHERE user_email = ?", (other,))
+    after = build_dataset(_db_config(db, tmp_path / "after", **config))
+    per_tenant = build_dataset(
+        BuildConfig(db_url=f"sqlite:///{db}", user_emails=[primary], output_dir=tmp_path / "single", **config)
+    )
+    for split in ("train", "validation", "test"):
+        only = pd.read_csv(per_tenant / f"{split}.csv")
+        original, mutated = [pd.read_csv(folder / f"{split}.csv") for folder in (before, after)]
+        primary_key = only["user_key"].iloc[0]
+        for frame in (original, mutated):
+            pd.testing.assert_frame_equal(frame[frame["user_key"] == primary_key].reset_index(drop=True), only)
+        assert len(mutated) > len(only)
+        assert mutated.loc[mutated["user_key"] != primary_key, "description"].eq("Review <CLIENT> deployment").all()
+    with conn:
+        conn.execute("UPDATE clients SET user_email = ? WHERE user_email = ?", (primary.upper(), other))
+    conn.close()
+    with pytest.raises(RuntimeError, match="distinct owner emails normalize to the same key"):
+        build_dataset(_db_config(db, tmp_path / "collision", **config))
+
+
+def test_data_card_records_name_lexicon_provenance(tmp_path, small_config):
+    output = build_dataset(BuildConfig(use_synthetic=True, synthetic=small_config, output_dir=tmp_path))
+    lexicon = (Path(synthetic.__file__).with_name("name_lexicon.txt")).read_bytes()
+    entries = len(
+        {
+            line.strip().removeprefix("~")
+            for line in lexicon.decode().splitlines()
+            if line.strip() and not line.startswith("#")
+        }
+    )
+    sha256 = hashlib.sha256(lexicon).hexdigest()
+    card = json.loads((output / "data_card.json").read_text())
+    assert card["privacy"]["name_lexicon"] == {"entries": entries, "bytes": len(lexicon), "sha256": sha256}
+    assert f"{entries} entries, {len(lexicon)} bytes; SHA-256 `{sha256}`" in (output / "data_card.md").read_text()

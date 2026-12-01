@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from timesheet_ml.data import synthetic
-from timesheet_ml.data.build_dataset import REAL_EXPORT_ENV_VAR, BuildConfig, build_dataset, main
+from timesheet_ml.data.build_dataset import BuildConfig, build_dataset, main
 from timesheet_ml.data.clean import EXPORTED_DEPARTMENTS
 from timesheet_ml.data.extract import SYNTHETIC_MARKER_TABLE
 from timesheet_ml.data.pseudonymize import KEY_ENV_VAR
@@ -117,14 +117,16 @@ def test_db_export_requires_explicit_tenant_scope(tmp_path, synthetic_db, monkey
 
 def test_real_data_export_is_disabled(tmp_path, synthetic_db, monkeypatch):
     monkeypatch.setenv(KEY_ENV_VAR, "test-key")
-    monkeypatch.delenv(REAL_EXPORT_ENV_VAR, raising=False)
+    monkeypatch.delenv("TIMESHEET_ML_ENABLE_REAL_EXPORT", raising=False)
     _strip_marker(synthetic_db)
     cfg = BuildConfig(db_url=f"sqlite:///{synthetic_db}", all_users=True, output_dir=tmp_path / "out")
     with pytest.raises(PermissionError, match="COD-19"):
         build_dataset(cfg)
     assert not (tmp_path / "out").exists()
-    monkeypatch.setenv(REAL_EXPORT_ENV_VAR, "1")
-    assert json.loads((build_dataset(cfg) / "data_card.json").read_text())["source"].startswith("sqlite")
+    monkeypatch.setenv("TIMESHEET_ML_ENABLE_REAL_EXPORT", "1")
+    with pytest.raises(PermissionError, match="COD-19"):
+        build_dataset(cfg)
+    assert not (tmp_path / "out").exists()
 
 
 def test_real_source_requires_key(tmp_path, synthetic_db, monkeypatch):

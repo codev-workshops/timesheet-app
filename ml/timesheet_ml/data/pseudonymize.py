@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import re
 from dataclasses import dataclass
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Iterable, Optional, Pattern
 
@@ -37,18 +38,52 @@ GENERIC_LOCAL_PARTS = frozenset(
     }
 )
 
-PLACEHOLDERS = ("<EMAIL>", "<URL>", "<PHONE>", "<CLIENT>", "<PERSON>", "<NAME>")
+PLACEHOLDERS = ("<EMAIL>", "<URL>", "<PHONE>", "<CLIENT>", "<PERSON>", "<NAME>", "<ADDRESS>", "<IBAN>")
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _TLDS = "com|net|org|io|co|ai|dev|app|biz|info|me|us|uk|de|fr|in|au|ca"
+_AT = r"(?:@|\[ *at *\]|\( *at *\)|\{ *at *\}|\bat\b)"
+_DOT = r"(?:\.|\[ *dot *\]|\( *dot *\)|\{ *dot *\}|\bdot\b)"
+_EMAIL_DOMAIN_PART = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
+_OBFUSCATED_EMAIL = re.compile(
+    rf"(?<![\w.+%-])[\w.+%-]+ *{_AT} *(?:{_EMAIL_DOMAIN_PART} *{_DOT} *)+(?:{_TLDS}|example|test)\b",
+    re.IGNORECASE,
+)
 _URL = re.compile(rf"\bhttps?://\S+|\bwww\.\S+|(?<![\w@.-])(?:[A-Za-z0-9-]+\.)+(?:{_TLDS})\b(?:/\S*)?", re.IGNORECASE)
+_ADDRESS = re.compile(
+    r"(?<![\w./-])(?<!\d:)\d{1,6}[a-z]? +(?:[^\W_]+(?:['’-][^\W_]+)*\.? +){1,5}"
+    r"(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|way|boulevard|blvd|court|ct|place|pl)\b"
+    r"(?:\.?(?:, *| +)(?:(?:apt|unit|suite|ste)\.? *#? *|#)[a-z]?\d+[a-z]?\b)?",
+    re.IGNORECASE,
+)
+_IBAN = re.compile(
+    r"\b[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,6} [A-Z0-9]{1,4})\b",
+    re.IGNORECASE,
+)
+_STRUCTURED_PII = (
+    ("<EMAIL>", _OBFUSCATED_EMAIL),
+    ("<ADDRESS>", _ADDRESS),
+    ("<IBAN>", _IBAN),
+)
+_TECHNICAL_NUMBER = re.compile(
+    r"(?<![\w.])v\d+(?:\.\d+)+(?:-[a-z][a-z0-9.-]*)?(?:\+[a-z0-9.-]+)?(?!\w|\.\d)"
+    r"|(?<![\w.])\d{1,3}(?:\.\d{1,3}){2}(?!\w|\.\d)"
+    r"|(?<![\w:.])(?:[0-9a-f]*:){2,}[0-9a-f:.]*(?![\w:])"
+    r"|(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?!\w|\.\d)",
+    re.IGNORECASE,
+)
 # Dates and times are kept; any other run of 7+ digits joined by phone punctuation (spaces, dots, dashes,
 # slashes, parentheses, optional leading +) is a phone number: 07700 900123, (555)1234567, +15551234567.
 MIN_PHONE_DIGITS = 7
 _DATE_TIME = (
     r"\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?|\d{1,2}:\d{2}(?::\d{2})?|\d{1,2}/\d{1,2}/\d{2,4}"
 )
-_NUMBERS = re.compile(rf"(?<!\d)(?P<keep>{_DATE_TIME})(?!\d)|(?<![\w+])(?P<num>\+?\(?\d(?:[\s().\-/]{{0,3}}\d)*)")
+_EXTENSION = r" *(?:ext(?:ension)?\.?|x|#) *\d+\b"
+_NUMBERS = re.compile(
+    rf"(?<!\d)(?:{_DATE_TIME})(?!\d)|(?<![\w+])(?P<num>\+?\(?\d(?:[\s().\-/]{{0,3}}\d)*)(?:{_EXTENSION})?",
+    re.IGNORECASE,
+)
+_LEFTOVER_EXTENSION = re.compile(rf"<PHONE>{_EXTENSION}", re.IGNORECASE)
 # Validator: 7+ digits joined by any punctuation except commas (amounts), after dates/times are removed.
 _LOOSE_DIGITS = re.compile(r"\d(?:[^\w<>,]{0,3}\d){6,}")
 _LOOSE_DATE_TIME = re.compile(rf"(?<!\d)(?:{_DATE_TIME})(?!\d)")
@@ -66,18 +101,27 @@ CONTACT_CUES = frozenset(
 COMMON_AFTER_NAME = 3000
 
 
-def _word_file(name: str) -> list[str]:
-    text = Path(__file__).with_name(name).read_text(encoding="utf-8")
+def _word_lines(text: str) -> list[str]:
     return [line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")]
+
+
+def _word_file(name: str) -> list[str]:
+    return _word_lines(Path(__file__).with_name(name).read_text(encoding="utf-8"))
 
 
 ALLOWED_WORDS = frozenset(_word_file("allowed_words.txt"))
 _ENGLISH = _word_file("english_words.txt")
 ENGLISH_WORDS = frozenset(_ENGLISH)
 COMMON_WORDS = frozenset(_ENGLISH[:COMMON_AFTER_NAME])
-_LEXICON = _word_file("name_lexicon.txt")
+_LEXICON_BYTES = Path(__file__).with_name("name_lexicon.txt").read_bytes()
+_LEXICON = _word_lines(_LEXICON_BYTES.decode("utf-8"))
 NAME_LEXICON = frozenset(w for w in _LEXICON if not w.startswith("~"))
 AMBIGUOUS_NAMES = frozenset(w[1:] for w in _LEXICON if w.startswith("~"))
+NAME_LEXICON_METADATA = {
+    "sha256": hashlib.sha256(_LEXICON_BYTES).hexdigest(),
+    "entries": len(NAME_LEXICON | AMBIGUOUS_NAMES),
+    "bytes": len(_LEXICON_BYTES),
+}
 _HONORIFIC_NAME = re.compile(r"\b(?:Mr|Mrs|Ms|Mx|Dr|Prof)\.?\s+[A-Z][A-Za-z'-]+")
 _LOCAL_PART_SPLIT = re.compile(r"[^a-z]+")
 
@@ -137,6 +181,33 @@ def _scrub_number(m: re.Match) -> str:
     return "<PHONE>"
 
 
+def _technical_spans(text: str) -> Iterable[tuple[int, int]]:
+    for m in _TECHNICAL_NUMBER.finditer(text):
+        token = m.group().rstrip(".")
+        if ":" in token or (token.count(".") == 3 and token[0].isdigit()):
+            try:
+                ip_address(token)
+            except ValueError:
+                continue
+        yield m.start(), m.start() + len(token)
+
+
+def _scrub_numbers(text: str) -> str:
+    parts = []
+    pos = 0
+    for start, end in _technical_spans(text):
+        parts.extend((_NUMBERS.sub(_scrub_number, text[pos:start]), text[start:end]))
+        pos = end
+    parts.append(_NUMBERS.sub(_scrub_number, text[pos:]))
+    return "".join(parts)
+
+
+def _mask_technical_numbers(text: str) -> str:
+    for start, end in reversed(list(_technical_spans(text))):
+        text = text[:start] + " " * (end - start) + text[end:]
+    return text
+
+
 def name_spans(text: str) -> list[tuple[int, int]]:
     """Spans of words that look like person names, whatever their case.
 
@@ -188,8 +259,8 @@ class Scrubber:
     """Replaces emails, URLs, phone numbers, client names and person names in free text.
 
     Known client and person names (the vocabulary) are replaced first; then ``name_spans`` replaces
-    every remaining word that looks like a name with ``<NAME>``. ``find`` is an independent, looser
-    check of the result: anything it reports fails the build.
+    every remaining word that looks like a name with ``<NAME>``. ``find`` rechecks redaction rules;
+    the dataset builder also runs the separate contextual name audit.
     """
 
     client_ci: Optional[Pattern] = None
@@ -203,20 +274,25 @@ class Scrubber:
 
     def scrub(self, text: str) -> str:
         text = _EMAIL.sub("<EMAIL>", text)
+        for placeholder, pattern in _STRUCTURED_PII:
+            text = pattern.sub(placeholder, text)
         text = _URL.sub("<URL>", text)
-        text = _NUMBERS.sub(_scrub_number, text)
+        text = _scrub_numbers(text)
         text = _HONORIFIC_NAME.sub("<PERSON>", text)
         for placeholder, pattern in self._patterns():
             if pattern is not None:
                 text = pattern.sub(placeholder, text)
-        for start, end in reversed(name_spans(text)):
+        for start, end in reversed(name_spans(_mask_technical_numbers(text))):
             text = text[:start] + "<NAME>" + text[end:]
         return text
 
     def find(self, text: str) -> list[str]:
         hits = _LOOSE_CONTACT.findall(text) + _HONORIFIC_NAME.findall(text)
-        hits += _LOOSE_DIGITS.findall(_LOOSE_DATE_TIME.sub(" ", text))
-        hits += [text[a:b] for a, b in name_spans(text)]
+        hits += _LEFTOVER_EXTENSION.findall(text)
+        hits += [m.group() for _, pattern in _STRUCTURED_PII for m in pattern.finditer(text)]
+        masked = _mask_technical_numbers(text)
+        hits += _LOOSE_DIGITS.findall(_LOOSE_DATE_TIME.sub(" ", masked))
+        hits += [text[a:b] for a, b in name_spans(masked)]
         for _, pattern in self._patterns():
             if pattern is not None:
                 hits.extend(m.group(0) for m in pattern.finditer(text))

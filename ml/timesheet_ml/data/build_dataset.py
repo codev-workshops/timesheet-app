@@ -7,8 +7,7 @@
     TIMESHEET_ML_PSEUDONYM_KEY=... python -m timesheet_ml.data.build_dataset \
         --db-url sqlite:///synthetic.sqlite --all-users
 
-Real-data export is disabled until the COD-19 privacy review approves it;
-see ml/README.md.
+Real-data export is disabled; see ml/SECURITY_REVIEW.md.
 """
 
 from __future__ import annotations
@@ -28,7 +27,15 @@ from . import synthetic
 from .clean import DEPARTMENT_CATEGORIES, EXPORTED_DEPARTMENTS, CleaningConfig, cap_outliers, clean
 from .datacard import build_card, write_card
 from .extract import extract, extract_identifiers, is_synthetic_source
-from .pseudonymize import KEY_ENV_VAR, PLACEHOLDERS, SYNTHETIC_DEV_KEY, Pseudonymizer, build_scrubber
+from .name_audit import has_person_entity
+from .pseudonymize import (
+    KEY_ENV_VAR,
+    NAME_LEXICON_METADATA,
+    PLACEHOLDERS,
+    SYNTHETIC_DEV_KEY,
+    Pseudonymizer,
+    build_scrubber,
+)
 from .split import SPLITS, time_split
 
 SCHEMA_VERSION = 3
@@ -38,17 +45,18 @@ LIMITATIONS = [
     "allowed_words.txt nor english_words.txt, the word after a detected name, and known users, client "
     "contacts and clients. A lowercase name outside the lexicon (or an ordinary-word name at the start of a "
     "sentence) can still pass, and some capitalized words are over-redacted (see privacy.placeholder_counts).",
-    "Any run of 7+ digits joined by spaces, dots, dashes, slashes or parentheses becomes <PHONE> (dates and "
-    "times are kept), so long order or ticket numbers are redacted too.",
+    "Runs of 7+ digits joined by spaces, dots, dashes, slashes or parentheses become <PHONE> (except "
+    "recognized dates, times, versions and IP literals); long order or ticket numbers may be redacted too.",
+    "The independent person-entity check only recognizes names in specific contexts, such as contact labels "
+    "and direct attribution. Address, IBAN and obfuscated email recognition also covers common forms only.",
     "Department text is reduced to an allowlist of categories; any other value is exported as 'Other'.",
-    "Real-data export is disabled pending the COD-19 privacy review (minimization, tenant partitioning, "
-    "access, retention); all published versions are synthetic.",
-    "--all-users exports every tenant into one dataset; user_key and client_key are per-tenant pseudonyms "
-    "but rows are not partitioned by tenant.",
+    "Real-data export is disabled; see the COD-19 privacy review for preconditions. "
+    "All published versions are synthetic.",
+    "Synthetic multi-user exports combine rows in one dataset for experimentation. This is not a production "
+    "tenant partition.",
     "Pseudonyms are stable only for a given TIMESHEET_ML_PSEUDONYM_KEY; rotating the key changes every key.",
     "Synthetic data is generated from templates and does not represent real task or duration distributions.",
 ]
-REAL_EXPORT_ENV_VAR = "TIMESHEET_ML_ENABLE_REAL_EXPORT"
 DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parents[2] / "artifacts" / "datasets"
 SUPPORTED_FORMATS = ("csv", "parquet")
 DURATION_BINS = [0, 0.5, 1, 2, 4, 8, float("inf")]
@@ -64,10 +72,10 @@ COLUMNS = {
     + ", ".join(DEPARTMENT_CATEGORIES)
     + "; 'Other' for any other text, 'Unknown' when empty",
     "weekday": "Day of week, 0 = Monday",
-    "description": "Task description, whitespace-normalized; emails/URLs/phones/client and person names replaced",
+    "description": "Task description, whitespace-normalized; contact details, IBANs, client and person names replaced",
     "description_chars": "Description length in characters",
     "description_tokens": "Description length in whitespace tokens",
-    "hours": "Target: actual hours, capped at the training-split outlier quantile",
+    "hours": "Target: actual hours, capped at that user's training-split outlier quantile when available",
     "hours_raw": "Actual hours before capping",
     "duration_bucket": "Label: bucketed capped hours (" + ", ".join(DURATION_LABELS) + ")",
 }
@@ -110,17 +118,13 @@ def _load_raw(config: BuildConfig) -> tuple[pd.DataFrame, pd.DataFrame, str]:
         )
     if bool(config.user_emails) == config.all_users:
         raise ValueError("Database exports need exactly one of --user-email (per tenant) or --all-users")
-    synthetic_db = is_synthetic_source(config.db_url)
-    if not synthetic_db and os.environ.get(REAL_EXPORT_ENV_VAR) != "1":
+    if not is_synthetic_source(config.db_url):
         raise PermissionError(
-            "Real-data export is disabled until the COD-19 privacy review approves it; "
-            f"use --synthetic or a database written by timesheet_ml.data.synthetic ({REAL_EXPORT_ENV_VAR})"
+            "Real-data export is disabled (COD-19); use --synthetic or a database written by timesheet_ml.data.synthetic"
         )
     raw = extract(config.db_url, config.user_emails)
     identifiers = extract_identifiers(config.db_url, config.user_emails)
-    scheme = config.db_url.split(":", 1)[0]
-    kind = "synthetic " if synthetic_db else ""
-    return raw, identifiers, f"{kind}{scheme} database (work_entries JOIN clients)"
+    return raw, identifiers, "synthetic sqlite database (work_entries JOIN clients)"
 
 
 def _resolve_key(config: BuildConfig) -> str:
@@ -129,11 +133,11 @@ def _resolve_key(config: BuildConfig) -> str:
         return key
     if config.use_synthetic:
         return SYNTHETIC_DEV_KEY
-    raise ValueError(f"Set {KEY_ENV_VAR} to pseudonymize real data (unkeyed hashes of emails are reversible)")
+    raise ValueError(f"Set {KEY_ENV_VAR} to pseudonymize database exports (unkeyed hashes of emails are reversible)")
 
 
 def _split_scrubbers(df: pd.DataFrame, identifiers: pd.DataFrame, person_names: Sequence[str]) -> dict:
-    """One scrubber per split, fit only on that split and earlier ones.
+    """One scrubber per tenant and split, fit only on that tenant's current and earlier splits.
 
     Training text must not depend on clients or users that first appear in
     validation/test, so each split's vocabulary is the identifiers of the clients
@@ -141,19 +145,15 @@ def _split_scrubbers(df: pd.DataFrame, identifiers: pd.DataFrame, person_names: 
     Names outside a vocabulary are still caught by the allowlist rule.
     """
     scrubbers = {}
-    for i, name in enumerate(SPLITS):
-        if name == SPLITS[-1]:
-            ids = identifiers
-        else:
-            seen = df[df["split"].isin(SPLITS[: i + 1])]
-            pairs = set(zip(seen["client_id"], seen["user_email"].str.lower()))
-            keep = [(c, str(u).lower()) in pairs for c, u in zip(identifiers["client_id"], identifiers["user_email"])]
-            ids = identifiers[keep]
-        names = pd.concat([ids["client_name"], df.loc[df["split"].isin(SPLITS[: i + 1]), "client_name"]])
-        emails = pd.concat(
-            [ids["user_email"], ids["client_email"], df.loc[df["split"].isin(SPLITS[: i + 1]), "user_email"]]
-        )
-        scrubbers[name] = build_scrubber(names.dropna().astype(str), emails.dropna().astype(str), person_names)
+    identifier_owners = identifiers["user_email"].str.strip().str.lower()
+    for user, rows in df.groupby("user_email", sort=False):
+        tenant_ids = identifiers[identifier_owners == user]
+        for i, name in enumerate(SPLITS):
+            seen = rows[rows["split"].isin(SPLITS[: i + 1])]
+            ids = tenant_ids if name == SPLITS[-1] else tenant_ids[tenant_ids["client_id"].isin(seen["client_id"])]
+            names = pd.concat([ids["client_name"], seen["client_name"]])
+            emails = [user, *ids["client_email"].dropna().astype(str)]
+            scrubbers[user, name] = build_scrubber(names.dropna().astype(str), emails, person_names)
     return scrubbers
 
 
@@ -171,6 +171,9 @@ def prepare(config: BuildConfig) -> tuple[pd.DataFrame, dict]:
     pseudo = Pseudonymizer(_resolve_key(config))
     raw, identifiers, source = _load_raw(config)
 
+    owners = pd.concat([raw["user_email"], identifiers["user_email"]]).dropna().drop_duplicates()
+    if owners.str.strip().str.lower().duplicated().any():
+        raise RuntimeError("Tenant check failed: distinct owner emails normalize to the same key")
     df, stats = clean(raw, config.cleaning)
     if config.start_date:
         df = df[df["date"] >= config.start_date]
@@ -183,6 +186,13 @@ def prepare(config: BuildConfig) -> tuple[pd.DataFrame, dict]:
     labels, split_info = time_split(df, config.val_frac, config.test_frac, config.val_start, config.test_start)
     df = df.assign(split=labels)
     scrubbers = _split_scrubbers(df, identifiers, config.person_names)
+    descriptions = [scrubbers[u, sp].scrub(t) for u, sp, t in zip(df["user_email"], df["split"], df["description"])]
+    leaks = sum(
+        bool(scrubbers[u, sp].find(t)) or has_person_entity(t)
+        for u, sp, t in zip(df["user_email"], df["split"], descriptions)
+    )
+    if leaks:
+        raise RuntimeError(f"PII check failed: {leaks} descriptions flagged")
     out = pd.DataFrame(
         {
             "record_id": df["entry_id"].map(pseudo.record),
@@ -191,18 +201,17 @@ def prepare(config: BuildConfig) -> tuple[pd.DataFrame, dict]:
             "client_key": [pseudo.client(u, c) for u, c in zip(df["user_email"], df["client_id"])],
             "department": df["department"],
             "weekday": pd.to_datetime(df["date"]).dt.weekday,
-            "description": [scrubbers[sp].scrub(t) for sp, t in zip(df["split"], df["description"])],
+            "description": descriptions,
             "hours_raw": df["hours"].astype(float).round(2),
         }
     )
 
     out["split"] = df["split"]
-    # Fit the cap on training rows only so validation/test don't influence it.
-    hours_cap = round(
-        float(out.loc[out["split"] == "train", "hours_raw"].quantile(config.cleaning.outlier_quantile)), 2
-    )
-    out["hours"] = cap_outliers(out["hours_raw"], hours_cap)
-    stats["capped_outliers"] = int((out["hours_raw"] > hours_cap).sum())
+    train_rows = out[out["split"] == "train"]
+    user_caps = train_rows.groupby("user_key")["hours_raw"].quantile(config.cleaning.outlier_quantile).round(2)
+    caps = out["user_key"].map(user_caps).fillna(config.cleaning.max_hours)
+    out["hours"] = cap_outliers(out["hours_raw"], caps)
+    stats["capped_outliers"] = int((out["hours_raw"] > caps).sum())
     out["duration_bucket"] = pd.cut(out["hours"], DURATION_BINS, labels=DURATION_LABELS, right=True).astype(str)
     out["description_chars"] = out["description"].str.len()
     out["description_tokens"] = out["description"].str.split(" ").str.len()
@@ -210,9 +219,6 @@ def prepare(config: BuildConfig) -> tuple[pd.DataFrame, dict]:
     out = out[list(COLUMNS)].sort_values(["date", "user_key", "client_key", "record_id"], kind="mergesort")
     out = out.reset_index(drop=True)
 
-    leaks = [hit for sp, text in zip(out["split"], out["description"]) for hit in scrubbers[sp].find(text)]
-    if leaks:
-        raise RuntimeError(f"PII check failed: {len(leaks)} identifiers remain in descriptions")
     if not set(out["department"]) <= EXPORTED_DEPARTMENTS:
         raise RuntimeError("Privacy check failed: department values outside the allowlist")
     if out.groupby("client_key")["user_key"].nunique().max() > 1:
@@ -223,7 +229,7 @@ def prepare(config: BuildConfig) -> tuple[pd.DataFrame, dict]:
         "source": source,
         "seed": config.seed,
         "split": {**split_info, "val_frac": config.val_frac, "test_frac": config.test_frac},
-        "hours_cap": hours_cap,
+        "hours_cap": float(caps.max()),
         "cleaning": asdict(config.cleaning),
         "cleaning_stats": stats,
         "filters": {
@@ -232,7 +238,7 @@ def prepare(config: BuildConfig) -> tuple[pd.DataFrame, dict]:
             "user_filter": bool(config.user_emails),
         },
         "pseudonymization": "HMAC-SHA256 (key not stored); descriptions scrubbed of emails, URLs, phone numbers, "
-        "client names and person names (known identities, honorifics, heuristic name detection)",
+        "addresses, IBANs, client names and person names (known identities, honorifics, heuristic name detection)",
         "privacy": {
             "tenant_scope": "all users (explicit opt-in)"
             if config.all_users
@@ -243,7 +249,9 @@ def prepare(config: BuildConfig) -> tuple[pd.DataFrame, dict]:
             "department": "allowlisted categories only",
             "departments_mapped_to_other": int((out["department"] == "Other").sum()),
             "person_name_detection": "known users, client contacts and denylist, then heuristic name detection",
-            "scrub_vocabulary": "per split, fit on that split and earlier ones (test: all clients in scope)",
+            "person_name_audit": "independent contextual person-entity check",
+            "name_lexicon": NAME_LEXICON_METADATA,
+            "scrub_vocabulary": "per tenant and split, fit on that split and earlier ones (test: all tenant clients)",
             "unknown_capitalized_words": "replaced with <NAME> unless in allowed_words.txt or english_words.txt",
             "placeholder_counts": {p: int(out["description"].str.count(re.escape(p)).sum()) for p in PLACEHOLDERS},
             "descriptions_with_name_placeholder": int(out["description"].str.contains("<NAME>", regex=False).sum()),
@@ -258,7 +266,10 @@ def build_dataset(config: BuildConfig) -> Path:
     df, meta = prepare(config)
     content_hash = hashlib.sha256(
         _to_csv_bytes(df)
-        + json.dumps({k: meta[k] for k in ("cleaning", "split", "hours_cap")}, sort_keys=True).encode()
+        + json.dumps(
+            {**{k: meta[k] for k in ("cleaning", "split", "hours_cap")}, "name_lexicon": NAME_LEXICON_METADATA},
+            sort_keys=True,
+        ).encode()
     ).hexdigest()[:12]
     version = config.version or f"v{SCHEMA_VERSION}-{content_hash}"
 
@@ -287,7 +298,7 @@ def build_dataset(config: BuildConfig) -> Path:
 def parse_args(argv=None) -> BuildConfig:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     src = p.add_mutually_exclusive_group(required=True)
-    src.add_argument("--db-url", help="sqlite:///path/to/db.sqlite or postgresql://user@host/db")
+    src.add_argument("--db-url", help="Path to a synthetic SQLite fixture: sqlite:///path/to/db.sqlite")
     src.add_argument("--synthetic", action="store_true", help="Use the deterministic synthetic generator")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
@@ -297,7 +308,7 @@ def parse_args(argv=None) -> BuildConfig:
     p.add_argument("--end-date", help="Keep entries on/before YYYY-MM-DD")
     scope = p.add_mutually_exclusive_group()
     scope.add_argument("--user-email", action="append", dest="user_emails", help="Restrict to these users (repeatable)")
-    scope.add_argument("--all-users", action="store_true", help="Export every tenant (explicit opt-in, DB sources)")
+    scope.add_argument("--all-users", action="store_true", help="Export every tenant in a synthetic database")
     p.add_argument("--person-names-file", type=Path, help="Extra person names to scrub, one per line")
     p.add_argument("--val-frac", type=float, default=0.15)
     p.add_argument("--test-frac", type=float, default=0.15)

@@ -98,5 +98,5 @@ def clean(raw: pd.DataFrame, config: CleaningConfig) -> tuple[pd.DataFrame, dict
     return df.reset_index(drop=True), stats
 
 
-def cap_outliers(hours: pd.Series, upper: float) -> pd.Series:
+def cap_outliers(hours: pd.Series, upper: float | pd.Series) -> pd.Series:
     return hours.clip(upper=upper)
