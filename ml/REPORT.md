@@ -1,7 +1,7 @@
 # COD-10 duration-model experiment
 
 - Dataset: `v3-438302441ef7`, synthetic (seed=42, users=8, days=365).
-- Selected model: `gbm_tfidf` (`cod10-e89233b1bf55`).
+- Selected model: `gbm_tfidf` (`cod10-5947a390e820`).
 - Holdouts: validation from 2025-09-17; test from 2025-11-11.
 - Reproduce: `python ml/generate_data.py && python ml/train.py` with the locked ML environment.
 

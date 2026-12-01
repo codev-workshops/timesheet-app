@@ -224,6 +224,11 @@ class SafeTfidfVectorizer(TfidfVectorizer):
             return np.asarray([], dtype=object)
         return super().get_feature_names_out(input_features)
 
+    def __getstate__(self):
+        state = super().__getstate__().copy()
+        state.pop("_stop_words_id", None)
+        return state
+
 
 class SentenceEmbeddingTransformer(BaseEstimator, TransformerMixin):
     """Optional dense sentence-embedding transformer (e.g. ``all-MiniLM-L6-v2``).

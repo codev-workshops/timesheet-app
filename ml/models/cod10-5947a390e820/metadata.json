@@ -1,6 +1,6 @@
 {
-  "version": "cod10-e89233b1bf55",
-  "artifact_sha256": "e89233b1bf55421b37d6dea6f7e955f2d10f530d96148bd65a5f16a0ca7d6012",
+  "version": "cod10-5947a390e820",
+  "artifact_sha256": "5947a390e8209e4be2e2da303da2c8f47643024395125350a63a59741d0b7701",
   "dataset_version": "v3-438302441ef7",
   "dataset_source": "synthetic (seed=42, users=8, days=365)",
   "seed": 42,
