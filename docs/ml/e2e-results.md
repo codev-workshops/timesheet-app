@@ -1,15 +1,16 @@
 # COD-20 synthetic ML QE results
 
-**Shared branch hold:** These results are local. The independent QE rerun and
-PR attachments are pending the fixed COD-18 head.
+Developer rerun on the shared branch after rebasing onto the QE-approved
+COD-18 head `2625bc76911b7b6b11bcb316eeab566072eefc2d`. Independent QE
+sign-off is separate from this run.
 
-- Tested implementation: `64b8444823198d453199d4ef842220077592b484`.
+- Tested implementation: `3f48881e37942bf167b9dab1c978fddc9dba626d`.
 - QE06 previously exposed a same-tab tenant cache leak while the next tenant's
   list was pending. Logout and direct account switches now discard all cached
   queries, not just predictions ([COD-14](https://codevlabs-demo.atlassian.net/browse/COD-14),
   [COD-20](https://codevlabs-demo.atlassian.net/browse/COD-20)).
-- Full Playwright run: 14 passed (4 stubbed, 10 live), 2.2 min, no retries.
-  The synchronized QE06-only run passed in 11.4 seconds.
+- Full Playwright run: 14 passed (4 stubbed, 10 live), 2.0 min, no retries.
+  The synchronized QE06-only run passed in 13.4 seconds.
 - Bundle: `cod10-01f21ac1f5b4`, SHA-256
   `42d873f72d734b0c4744fde4e76ba7da4ed8c4c05043172d42fb3c1dfaf63480`.
 - Runner: Ubuntu 22.04.5 LTS, Linux 6.8.0-1060-aws, Intel Xeon (8 logical
@@ -36,19 +37,18 @@ PR attachments are pending the fixed COD-18 head.
 
 ## Proxy HTTP latency
 
-Both runs measured unchanged proxy and load code at
-`a622e9d71e54c63c8ae7ee09aa3dd66cae2f54f3`. Each row represents 50
+Both runs measured the tested implementation above. Each row represents 50
 warm-ups and 1,000 measured requests with zero errors. Values are milliseconds
 and exclude UI debounce and rendering.
 
 | Run | Concurrency | p50 | p95 | p99 | Max |
 |---|---:|---:|---:|---:|---:|
-| First | 1 | 15.759 | 29.606 | 38.716 | 72.939 |
-| First | 10 | 137.109 | 215.619 | 342.368 | 480.595 |
-| Second | 1 | 15.763 | 28.255 | 35.479 | 118.290 |
-| Second | 10 | 124.238 | 213.601 | 336.129 | 428.289 |
+| First | 1 | 10.862 | 18.214 | 25.824 | 34.887 |
+| First | 10 | 97.998 | 131.090 | 151.918 | 196.308 |
+| Second | 1 | 11.665 | 19.977 | 28.372 | 63.571 |
+| Second | 10 | 95.806 | 143.047 | 181.338 | 228.017 |
 
-Absolute p95 change was 4.56% at concurrency 1 and 0.94% at concurrency 10.
+Absolute p95 change was 9.68% at concurrency 1 and 9.12% at concurrency 10.
 The default-limit checks returned 429 on request 61 per user and 121 per IP
 in a 60,000 ms window. The benchmark used proxy caps of 100,000 per IP and
 user, a 1,500 ms proxy timeout, a service cap of 100,000 per tenant, 10
