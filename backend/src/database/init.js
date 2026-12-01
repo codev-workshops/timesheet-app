@@ -1,6 +1,11 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 
+const WORK_ENTRY_PREDICTION_COLUMNS = [
+  { name: 'predicted_hours', definition: 'DECIMAL(5,2)' },
+  { name: 'prediction_model_version', definition: 'TEXT' }
+];
+
 let db = null;
 let isClosing = false;
 let isClosed = false;
@@ -72,8 +77,30 @@ async function initializeDatabase() {
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_user_email ON work_entries (user_email)`);
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_date ON work_entries (date)`);
 
-      console.log('Database tables created successfully');
-      resolve();
+      // Idempotent migrations: SQLite has no ADD COLUMN IF NOT EXISTS, so
+      // "duplicate column name" errors on re-run are expected and ignored.
+      const migrations = WORK_ENTRY_PREDICTION_COLUMNS.map(
+        ({ name, definition }) => `ALTER TABLE work_entries ADD COLUMN ${name} ${definition}`
+      );
+      let pending = migrations.length;
+      let failed = false;
+
+      migrations.forEach((sql) => {
+        database.run(sql, (err) => {
+          if (failed) return;
+          if (err && !/duplicate column name/i.test(err.message)) {
+            failed = true;
+            console.error('Error running migration:', err);
+            reject(err);
+            return;
+          }
+          pending -= 1;
+          if (pending === 0) {
+            console.log('Database tables created successfully');
+            resolve();
+          }
+        });
+      });
     });
   });
 }
@@ -119,6 +146,7 @@ function closeDatabase() {
 }
 
 module.exports = {
+  WORK_ENTRY_PREDICTION_COLUMNS,
   getDatabase,
   initializeDatabase,
   closeDatabase

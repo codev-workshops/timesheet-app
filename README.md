@@ -178,6 +178,11 @@ Frontend will be running at `http://localhost:5173`
 - `PUT /api/work-entries/:id` - Update work entry
 - `DELETE /api/work-entries/:id` - Delete work entry
 
+Work entries accept optional `predictedHours` (0–24) and `predictionModelVersion` fields on create/update; responses include `predicted_hours` and `prediction_model_version` (null when not set).
+
+### Predictions
+- `GET /api/predictions/accuracy` - Predicted vs actual hours for the current user's entries: `count`, `mae` (mean absolute error, hours) and `withinHalfHourRate` (share within ±0.5h). Optional `?modelVersion=` filter
+
 ### Reports
 - `GET /api/reports/client/:clientId` - Get hourly report for client
 - `GET /api/reports/export/csv/:clientId` - Export report as CSV
