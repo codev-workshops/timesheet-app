@@ -33,10 +33,15 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     checkAuth();
   }, []);
 
+  const clearSessionQueries = () => {
+    clearPredictionQueries(queryClient);
+    queryClient.clear();
+  };
+
   const login = async (email: string) => {
     try {
       const response = await apiClient.login(email);
-      if (user && user.email !== response.user.email) clearPredictionQueries(queryClient);
+      if (user && user.email !== response.user.email) clearSessionQueries();
       setUser(response.user);
       localStorage.setItem('userEmail', email);
       resumePredictionsAfterLogin();
@@ -49,7 +54,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const logout = () => {
     setUser(null);
     localStorage.removeItem('userEmail');
-    clearPredictionQueries(queryClient);
+    clearSessionQueries();
   };
 
   const value: AuthContextType = {
