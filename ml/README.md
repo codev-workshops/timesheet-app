@@ -1,6 +1,6 @@
-# Timesheet ML: training dataset
+# Timesheet ML: dataset & feature pipeline
 
-Builds a clean, pseudonymized, versioned dataset of task descriptions and actual durations from `work_entries` (joined with `clients`) for the task-duration model.
+Builds a clean, pseudonymized, versioned dataset of task descriptions and actual durations from `work_entries` (joined with `clients`), and transforms records into model inputs through a single serializable scikit-learn `Pipeline`.
 
 ## Setup
 
@@ -8,6 +8,7 @@ Builds a clean, pseudonymized, versioned dataset of task descriptions and actual
 cd ml
 python3 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements.lock
 # Optional, for PostgreSQL sources: .venv/bin/pip install psycopg2-binary
+# Optional, for dense embeddings: .venv/bin/pip install sentence-transformers
 ```
 
 ## Usage
@@ -57,6 +58,26 @@ Known names come from the users' and client contacts' email local parts (`alice.
 A lowercase name outside the lexicon, or an ordinary-word name at the start of a sentence, can still pass; this residual risk is one reason real-data export stays off until the COD-19 review. The final check is looser than the scrubber (any `@`, `://`, domain, 7+ digits joined by any punctuation except commas, or a detected name) and fails the build.
 
 Dependencies: `requirements.txt` holds the direct pins and `requirements.lock` the full hashed tree (regenerate with `pip-compile --generate-hashes --strip-extras --allow-unsafe --output-file=requirements.lock requirements.txt`). Coverage: `.venv/bin/python -m pytest --cov=timesheet_ml`.
+
+## Feature pipeline (COD-9)
+
+`timesheet_ml.features` turns COD-8 dataset frames or minimal serving dicts into model inputs via one serializable `sklearn.pipeline.Pipeline`:
+
+```python
+from sklearn.linear_model import Ridge
+from timesheet_ml.features import FeatureConfig, build_model_pipeline, load_pipeline, save_pipeline
+
+pipe = build_model_pipeline(Ridge(alpha=1.0), FeatureConfig())
+pipe.fit(train_df, train_df["hours"])
+save_pipeline(pipe, "artifacts/models/duration_pipeline.joblib")
+
+serving_pipe = load_pipeline("artifacts/models/duration_pipeline.joblib")
+preds = serving_pipe.predict([{"description": "Fix COD-9 billing bug", "date": "2025-05-01"}])
+```
+
+- **Text normalization (`TextNormalizer`)**: Unicode NFKC, control-char stripping, 1000-char max truncation, COD-8 PII placeholder preservation (`<EMAIL>`, `<NAME>`, ... → `tok_*`), ticket IDs (`COD-9`, `#166` → `tok_ticket`), numbers/dates (`tok_num`, keeping `v2`/`oauth2`), lowercasing, punctuation removal, and English stop words.
+- **Text vectorization**: Word TF-IDF (`(1, 2)`) + char-wb TF-IDF (`(3, 5)`), plus optional `SentenceEmbeddingTransformer` (`all-MiniLM-L6-v2`) when `FeatureConfig(use_embeddings=True)`.
+- **Auxiliary features**: tenant-scoped `client_key` one-hot, COD-8 allowlisted `department` one-hot, `weekday` one-hot (derived from `date` if omitted) + missing indicator, scaled description stats (chars, log chars, tokens, avg token length, has_ticket, has_number), and tenant-scoped `UserHistoricalMeanEncoder` (leave-one-out on train, empirical-Bayes smoothing toward global mean, fallback for unseen/missing users).
 
 ## Tests
 

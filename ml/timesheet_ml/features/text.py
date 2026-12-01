@@ -11,17 +11,15 @@ import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
 
+from ..data.pseudonymize import PLACEHOLDERS
+
 MAX_DESCRIPTION_CHARS = 1000
 DEFAULT_EMBEDDING_MODEL = "all-MiniLM-L6-v2"
 STOP_WORDS: frozenset[str] = frozenset(ENGLISH_STOP_WORDS)
 
-# Preserve COD-8 PII placeholders as lowercase word tokens before punctuation removal.
-_PII_PLACEHOLDERS = (
-    (re.compile(r"<EMAIL>", re.IGNORECASE), " tok_email "),
-    (re.compile(r"<URL>", re.IGNORECASE), " tok_url "),
-    (re.compile(r"<PHONE>", re.IGNORECASE), " tok_phone "),
-    (re.compile(r"<CLIENT>", re.IGNORECASE), " tok_client "),
-    (re.compile(r"<PERSON>", re.IGNORECASE), " tok_person "),
+# Preserve COD-8 PII placeholders (<EMAIL>, <NAME>, ...) as lowercase word tokens before punctuation removal.
+_PII_PLACEHOLDERS = tuple(
+    (re.compile(re.escape(p), re.IGNORECASE), f" tok_{p.strip('<>').lower()} ") for p in PLACEHOLDERS
 )
 
 # Ticket identifiers: Jira-style keys (COD-9, PROJ-1234) and issue refs (#166).
