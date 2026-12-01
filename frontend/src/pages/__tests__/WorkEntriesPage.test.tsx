@@ -80,6 +80,18 @@ describe('WorkEntriesPage duration prediction', () => {
     expect(within(dialog).getByLabelText(/hours/i)).toHaveValue(3.5);
   });
 
+  it('clears a stale prediction when the description changes', async () => {
+    mockedApi.predictDuration.mockResolvedValue({ predictedHours: 1.15, source: 'model' });
+    const { user, dialog } = await openNewEntryDialog();
+    await fillClientAndDescription(user, dialog);
+
+    await user.click(within(dialog).getByRole('button', { name: /predict/i }));
+    await within(dialog).findByTestId('predicted-hours');
+
+    await user.type(within(dialog).getByLabelText(/description/i), ' and tests');
+    expect(within(dialog).queryByTestId('predicted-hours')).not.toBeInTheDocument();
+  });
+
   it('labels a fallback prediction as the client average', async () => {
     mockedApi.predictDuration.mockResolvedValue({ predictedHours: 2.25, source: 'historical_mean' });
     const { user, dialog } = await openNewEntryDialog();

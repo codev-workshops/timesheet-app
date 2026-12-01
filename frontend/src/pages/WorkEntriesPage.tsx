@@ -144,9 +144,19 @@ const WorkEntriesPage: React.FC = () => {
     setPredictError('');
   };
 
+  const updatePredictionInputs = (changes: Partial<typeof formData>) => {
+    setFormData({ ...formData, ...changes });
+    setPrediction(null);
+    setPredictError('');
+  };
+
   const handlePredict = () => {
     setPredictError('');
     setPrediction(null);
+    if (Number.isNaN(formData.date.getTime())) {
+      setPredictError('Enter a valid date to predict duration');
+      return;
+    }
     predictMutation.mutate(
       {
         clientId: formData.clientId,
@@ -333,7 +343,7 @@ const WorkEntriesPage: React.FC = () => {
                   labelId="work-entry-client-label"
                   label="Client"
                   value={formData.clientId}
-                  onChange={(e) => setFormData({ ...formData, clientId: Number(e.target.value) })}
+                  onChange={(e) => updatePredictionInputs({ clientId: Number(e.target.value) })}
                   disabled={createMutation.isPending || updateMutation.isPending}
                 >
                   {clients.map((client: { id: number; name: string }) => (
@@ -359,7 +369,7 @@ const WorkEntriesPage: React.FC = () => {
               <DatePicker
                 label="Date"
                 value={formData.date}
-                onChange={(date) => date && setFormData({ ...formData, date })}
+                onChange={(date) => date && updatePredictionInputs({ date })}
                 slotProps={{
                   textField: {
                     fullWidth: true,
@@ -378,7 +388,7 @@ const WorkEntriesPage: React.FC = () => {
                   multiline
                   rows={3}
                   value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  onChange={(e) => updatePredictionInputs({ description: e.target.value })}
                   disabled={createMutation.isPending || updateMutation.isPending}
                 />
                 <Button
