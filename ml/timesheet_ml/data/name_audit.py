@@ -6,9 +6,10 @@ _WORD = r"[^\W\d_]+(?:['’-][^\W\d_]+)*"
 _FULL_NAME = rf"{_WORD}(?: +{_WORD}){{1,2}}"
 _PARTIAL_NAME = rf"<(?:NAME|PERSON)> +{_WORD}"
 _PERSON = rf"(?:{_FULL_NAME}|{_PARTIAL_NAME})"
+_PIPELINE_RESPONSE = rf"{_WORD}(?: +{_WORD})? +pipeline +responded\b"
 _PERSON_ENTITY = re.compile(
     rf"\b(?:attendee|recipient|assignee|contact name|name) *: *{_PERSON}(?!\w)"
-    rf"|(?:^|[.!?;] +){_PERSON} +(?:said|replied|responded)\b",
+    rf"|(?:^|[.!?;] +)(?!{_PIPELINE_RESPONSE}){_PERSON} +(?:said|replied|responded)\b",
     re.IGNORECASE,
 )
 

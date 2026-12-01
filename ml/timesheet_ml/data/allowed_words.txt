@@ -440,6 +440,7 @@ one
 only
 openai
 opensearch
+opentelemetry
 ops
 optimize
 or

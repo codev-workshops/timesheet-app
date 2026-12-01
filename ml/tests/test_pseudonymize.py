@@ -98,6 +98,7 @@ def test_phone_formats_are_scrubbed_and_validated(phone):
         ("qa.person [at] example [dot] com", "<EMAIL>"),
         ("qa.person (at) example.com", "<EMAIL>"),
         ("qa.person at example dot com", "<EMAIL>"),
+        ("qa.person\t[\tat\t]\texample\t(\tdot\t)\tcom", "<EMAIL>"),
         ("+1 (202) 555-0100 ext. 902", "<PHONE>"),
         ("020 7946 0958 extension 77", "<PHONE>"),
         ("555-1234 x89", "<PHONE>"),

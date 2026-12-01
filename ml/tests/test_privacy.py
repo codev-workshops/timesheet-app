@@ -14,7 +14,7 @@ from timesheet_ml.data.build_dataset import BuildConfig, build_dataset
 from timesheet_ml.data.clean import CleaningConfig, clean
 from timesheet_ml.data.extract import SYNTHETIC_MARKER_TABLE, normalize_date
 from timesheet_ml.data.name_audit import has_person_entity
-from timesheet_ml.data.pseudonymize import KEY_ENV_VAR, build_scrubber
+from timesheet_ml.data.pseudonymize import KEY_ENV_VAR, Pseudonymizer, build_scrubber
 
 
 def _db_config(db, out, **kw):
@@ -215,6 +215,34 @@ def test_validator_fails_the_build_on_what_the_scrubber_misses(tmp_path, monkeyp
         build_dataset(BuildConfig(use_synthetic=True, synthetic=small_config, output_dir=tmp_path))
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("742 Evergreen Terrace", "<ADDRESS>"),
+        ("<PHONE>, ext. 45", "<PHONE>"),
+        ("Call 202-555-0100, ext. 45", "Call <PHONE>"),
+        ("Review GB82-WEST-1234-5698-7654-32", "Review <IBAN>"),
+        ("Review GB00-TEST-1234-5678-9012-34", "Review <IBAN>"),
+        ("Email qa.person\t(at)\texample\t[dot]\tcom", "Email <EMAIL>"),
+        ("Email qa.person\t@\texample\t.\tcom", "Email <EMAIL>"),
+        ("OpenTelemetry Pipeline", "OpenTelemetry Pipeline"),
+        ("Profile OpenTelemetry Pipeline", "Profile OpenTelemetry Pipeline"),
+        ("Build pipeline responded to the request", "Build pipeline responded to the request"),
+    ],
+)
+def test_qe_privacy_cases_in_exported_dataset(raw, expected, tmp_path, monkeypatch, synthetic_db):
+    key = "test-key"
+    monkeypatch.setenv(KEY_ENV_VAR, key)
+    with sqlite3.connect(synthetic_db) as conn:
+        entry_id = conn.execute("SELECT MIN(id) FROM work_entries").fetchone()[0]
+        conn.execute("UPDATE work_entries SET description = ? WHERE id = ?", (raw, entry_id))
+    output = build_dataset(_db_config(synthetic_db, tmp_path / "out"))
+    record_id = Pseudonymizer(key).record(entry_id)
+    for fmt, read in (("csv", pd.read_csv), ("parquet", pd.read_parquet)):
+        rows = pd.concat(read(path) for path in sorted(output.glob(f"*.{fmt}")))
+        assert rows.loc[rows["record_id"] == record_id, "description"].tolist() == [expected]
+
+
 def test_independent_name_audit_blocks_publish_without_exposing_text(tmp_path, monkeypatch, synthetic_db):
     monkeypatch.setenv(KEY_ENV_VAR, "test-key")
     name = "zaymori velnashi"
@@ -222,6 +250,7 @@ def test_independent_name_audit_blocks_publish_without_exposing_text(tmp_path, m
     scrubber = build_scrubber([])
     assert scrubber.scrub(raw) == raw and not scrubber.find(raw)
     assert has_person_entity(raw)
+    assert has_person_entity(f"{name} responded to the request")
     assert has_person_entity(f"Contact name: {name}")
     assert has_person_entity("Contact name: <NAME> velnashi")
     assert not has_person_entity("Triage Elasticsearch Regression on 192.0.2.123")

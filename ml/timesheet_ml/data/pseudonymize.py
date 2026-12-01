@@ -42,22 +42,22 @@ PLACEHOLDERS = ("<EMAIL>", "<URL>", "<PHONE>", "<CLIENT>", "<PERSON>", "<NAME>",
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _TLDS = "com|net|org|io|co|ai|dev|app|biz|info|me|us|uk|de|fr|in|au|ca"
-_AT = r"(?:@|\[ *at *\]|\( *at *\)|\{ *at *\}|\bat\b)"
-_DOT = r"(?:\.|\[ *dot *\]|\( *dot *\)|\{ *dot *\}|\bdot\b)"
+_AT = r"(?:@|\[\s*at\s*\]|\(\s*at\s*\)|\{\s*at\s*\}|\bat\b)"
+_DOT = r"(?:\.|\[\s*dot\s*\]|\(\s*dot\s*\)|\{\s*dot\s*\}|\bdot\b)"
 _EMAIL_DOMAIN_PART = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 _OBFUSCATED_EMAIL = re.compile(
-    rf"(?<![\w.+%-])[\w.+%-]+ *{_AT} *(?:{_EMAIL_DOMAIN_PART} *{_DOT} *)+(?:{_TLDS}|example|test)\b",
+    rf"(?<![\w.+%-])[\w.+%-]+\s*{_AT}\s*(?:{_EMAIL_DOMAIN_PART}\s*{_DOT}\s*)+(?:{_TLDS}|example|test)\b",
     re.IGNORECASE,
 )
 _URL = re.compile(rf"\bhttps?://\S+|\bwww\.\S+|(?<![\w@.-])(?:[A-Za-z0-9-]+\.)+(?:{_TLDS})\b(?:/\S*)?", re.IGNORECASE)
 _ADDRESS = re.compile(
     r"(?<![\w./-])(?<!\d:)\d{1,6}[a-z]? +(?:[^\W_]+(?:['’-][^\W_]+)*\.? +){1,5}"
-    r"(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|way|boulevard|blvd|court|ct|place|pl)\b"
+    r"(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|way|boulevard|blvd|court|ct|place|pl|terrace|ter)\b"
     r"(?:\.?(?:, *| +)(?:(?:apt|unit|suite|ste)\.? *#? *|#)[a-z]?\d+[a-z]?\b)?",
     re.IGNORECASE,
 )
 _IBAN = re.compile(
-    r"\b[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,6} [A-Z0-9]{1,4})\b",
+    r"\b[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?:[ -][A-Z0-9]{4}){2,6}[ -][A-Z0-9]{1,4})\b",
     re.IGNORECASE,
 )
 _STRUCTURED_PII = (
@@ -78,7 +78,7 @@ MIN_PHONE_DIGITS = 7
 _DATE_TIME = (
     r"\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?|\d{1,2}:\d{2}(?::\d{2})?|\d{1,2}/\d{1,2}/\d{2,4}"
 )
-_EXTENSION = r" *(?:ext(?:ension)?\.?|x|#) *\d+\b"
+_EXTENSION = r" *(?:(?:, *)?(?:ext(?:ension)?\.?|x)|#) *\d+\b"
 _NUMBERS = re.compile(
     rf"(?<!\d)(?:{_DATE_TIME})(?!\d)|(?<![\w+])(?P<num>\+?\(?\d(?:[\s().\-/]{{0,3}}\d)*)(?:{_EXTENSION})?",
     re.IGNORECASE,
@@ -278,6 +278,7 @@ class Scrubber:
             text = pattern.sub(placeholder, text)
         text = _URL.sub("<URL>", text)
         text = _scrub_numbers(text)
+        text = _LEFTOVER_EXTENSION.sub("<PHONE>", text)
         text = _HONORIFIC_NAME.sub("<PERSON>", text)
         for placeholder, pattern in self._patterns():
             if pattern is not None:
