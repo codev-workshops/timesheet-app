@@ -816,6 +816,11 @@ function accuracyMetrics({ count, sumError, withinCount }) {
 
 function createPredictionAccuracyRouter(verifiedIdentity) {
   const router = express.Router();
+  router.get('/accuracy', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+
   if (!verifiedIdentity) {
     router.get('/accuracy', rejectUnverifiedPrediction);
     return router;
@@ -855,7 +860,8 @@ function createPredictionAccuracyRouter(verifiedIdentity) {
           totals.withinCount += group.withinCount;
           return { clientId: group.clientId, ...accuracyMetrics(group) };
         });
-        res.json({ ...accuracyMetrics(totals), toleranceHours: 0.5, modelVersion, byClient });
+        res.set('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ ...accuracyMetrics(totals), toleranceHours: 0.5, modelVersion, byClient }));
       }
     );
   });

@@ -296,6 +296,32 @@ describe('COD-13 synthetic work entries and accuracy', () => {
     expect(all).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ['backend/src/server.js', () => backendServer],
+    [dockerServerPath, () => loadSource(dockerServerPath)]
+  ])('AC4: %s never caches accuracy or returns 304 for conditional accuracy GETs', async (_name, getServer) => {
+    const id = await seedEntry(db, 7, 3);
+    const verified = fixture(getServer());
+    const expected = {
+      count: 1, mae: 0.5, withinHalfHourRate: 1, toleranceHours: 0.5, modelVersion: null,
+      byClient: [{ clientId: 7, count: 1, mae: 0.5, withinHalfHourRate: 1 }]
+    };
+    for (const headers of [
+      {},
+      { 'If-None-Match': '*' },
+      { 'If-Modified-Since': 'Fri, 31 Dec 9999 23:59:59 GMT' }
+    ]) {
+      const response = await verified.get(ACCURACY).set(headers)
+        .expect(200, expected).expect('Cache-Control', 'no-store');
+      expect(response.headers).not.toHaveProperty('etag');
+      expect(response.headers).not.toHaveProperty('last-modified');
+    }
+
+    const detail = await verified.get(`${WORK}/${id}`).expect(200);
+    expect(detail.headers.etag).toEqual(expect.any(String));
+    await verified.get(`${WORK}/${id}`).set('If-None-Match', detail.headers.etag).expect(304);
+  });
+
   test('QE07: injected A/B identity scopes metrics and writes; legacy headers do not verify identity', async () => {
     const ownId = await seedEntry(db, 7, 2.5);
     const foreignId = await seedEntry(db, 99, 3.25);

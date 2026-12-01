@@ -34,7 +34,7 @@ On `POST /api/work-entries` and `PUT /api/work-entries/:id`, optionally send bot
 
 Send both values to set the original suggestion; send both as `null` to clear it. Omitting both on create stores nulls, and omitting both on edit preserves the stored pair. Work-entry responses keep their envelopes and include `predicted_hours` (number in hours or null) and `prediction_model_version` (string or null).
 
-`GET /api/predictions/accuracy` returns the caller's saved predictions only, optionally filtered by an exact `?modelVersion=...` match. The sole optional query parameter follows the same version rules as writes; blank, invalid, repeated or unknown parameters return 400. Unfiltered requests pool the caller's versions and return `modelVersion: null`.
+`GET /api/predictions/accuracy` returns the caller's saved predictions only, optionally filtered by an exact `?modelVersion=...` match. The sole optional query parameter follows the same version rules as writes; blank, invalid, repeated or unknown parameters return 400. Unfiltered requests pool the caller's versions and return `modelVersion: null`. Successful responses always return fresh JSON with `Cache-Control: no-store`, without validators or conditional 304 responses.
 
 ```json
 {
