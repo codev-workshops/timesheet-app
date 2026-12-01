@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosHeaders, type InternalAxiosRequestConfig } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -161,4 +161,29 @@ describe('existing exports are unchanged', () => {
     expect(await screen.findByText(`Failed to export ${label} report`)).toBeTruthy();
     expect(consoleError).toHaveBeenCalled();
   });
+});
+
+it('QE07 regression: a refetch that returns 404 removes the stale rows and totals', async () => {
+  vi.spyOn(apiClient, 'getPredictionAccuracy').mockResolvedValue(accuracy);
+  renderReports();
+  await selectClient('Synthetic Seven');
+  expect(await screen.findByRole('columnheader', { name: 'Predicted' })).toBeTruthy();
+  expect(screen.getByText('6.50')).toBeTruthy();
+  vi.mocked(apiClient.getClientReport).mockRejectedValue(new Error('Request failed with status code 404'));
+  await act(() => queryClient.refetchQueries({ queryKey: ['clientReport', 7] }));
+  expect(await screen.findByText('The client report is unavailable.')).toBeTruthy();
+  expect(screen.queryByRole('columnheader', { name: 'Predicted' })).toBeNull();
+  expect(screen.queryByText('6.50')).toBeNull();
+  expect(screen.queryByText('Synthetic a')).toBeNull();
+  expect(breakdown().getByText('Synthetic Two')).toBeTruthy();
+});
+
+it('QE06 regression: zero clients still shows the breakdown empty state', async () => {
+  vi.mocked(apiClient.getClients).mockResolvedValue({ clients: [] });
+  vi.spyOn(apiClient, 'getPredictionAccuracy').mockResolvedValue({
+    count: 0, mae: null, withinHalfHourRate: null, toleranceHours: 0.5, modelVersion: null, byClient: [],
+  });
+  renderReports();
+  expect(await screen.findByText(/create at least one client/)).toBeTruthy();
+  expect(await (await findBreakdown()).findByText('No predictions for any client yet')).toBeTruthy();
 });

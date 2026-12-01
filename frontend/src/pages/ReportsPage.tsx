@@ -181,7 +181,7 @@ const ReportsPage: React.FC = () => {
             </Alert>
           )}
 
-          {selectedClient && report && (
+          {selectedClient && report && !reportError && (
             <>
                 <Grid container spacing={3} sx={{ mb: 3 }}>
                   <Grid size={{ xs: 12, sm: 6, md: 4 }}>
@@ -295,9 +295,10 @@ const ReportsPage: React.FC = () => {
             </Paper>
           )}
 
-          <PredictionAccuracyByClientTable clients={clients} selectedClientId={selectedClientId} />
         </>
       )}
+
+      <PredictionAccuracyByClientTable clients={clients} selectedClientId={selectedClientId} />
     </Box>
   );
 };
