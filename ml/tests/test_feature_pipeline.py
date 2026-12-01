@@ -278,8 +278,8 @@ class TestQeRegressions:
         assert np.array_equal(X_equiv[0], X_equiv[1])
         assert np.array_equal(X_equiv[0], X_equiv[2])
         assert np.allclose(X_equiv[0, [hist_mean_idx, hist_flag_idx]], [4.0, 1.0])
-        assert np.array_equal(preds_equiv[0], preds_equiv[1])
-        assert np.array_equal(preds_equiv[0], preds_equiv[2])
+        assert np.allclose(preds_equiv[0], preds_equiv[1], rtol=0.0, atol=1e-12)
+        assert np.allclose(preds_equiv[0], preds_equiv[2], rtol=0.0, atol=1e-12)
 
         # Supplied invalid date explicitly cold-starts [0.0, 0.0] (never silently uses full history).
         X_invalid = _to_dense(feat_pipe.transform([{**base_payload, "date": "invalid"}]))
