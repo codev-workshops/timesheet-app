@@ -69,6 +69,9 @@ FIRST_NAMES = ["alice", "bob", "carol", "dave", "erin", "frank", "grace", "heidi
 LAST_NAMES = ["smith", "jones", "lee", "garcia", "khan", "nguyen", "brown", "silva", "patel", "kim"]
 # People who are not users (customer contacts), so only the allowlist rule can catch them.
 OUTSIDE_NAMES = ["Jane Synthetic", "Omar Testperson", "Mei Placeholder", "Lars Fakename"]
+# Single names that are also ordinary words, and phone formats other than E.164.
+AMBIGUOUS_CONTACTS = ["May", "Grace", "will", "Mark"]
+PHONE_FORMATS = ["07700 9{:05d}", "(555){:07d}", "555.{:03d}.4567", "+44 20 7946 {:04d}", "0{:09d}"]
 SHORT_NOISE = ["wip", "misc", "stuff", "meeting", "tbd"]
 
 
@@ -135,11 +138,17 @@ def generate(config: SyntheticConfig = SyntheticConfig()) -> tuple[pd.DataFrame,
                 elif roll < config.empty_rate + config.short_rate:
                     description = SHORT_NOISE[int(rng.integers(len(SHORT_NOISE)))]
                 elif roll < config.empty_rate + config.short_rate + config.pii_rate:
-                    variant = int(rng.integers(4))
+                    variant = int(rng.integers(5))
                     if variant == 0:
                         description = f"{description} for {client['name']}, cc {user}"
                     elif variant == 1:
                         description = f"{description} with {_full_name(users, rng)}"
+                    elif variant == 4:
+                        contact = OUTSIDE_NAMES[int(rng.integers(len(OUTSIDE_NAMES)))].lower()
+                        cue = AMBIGUOUS_CONTACTS[int(rng.integers(len(AMBIGUOUS_CONTACTS)))]
+                        fmt = PHONE_FORMATS[int(rng.integers(len(PHONE_FORMATS)))]
+                        phone = fmt.format(int(rng.integers(0, 999)))
+                        description = f"{contact} reviewed {description.lower()}; ask {cue} via {phone}"
                     elif variant == 3:
                         contact = OUTSIDE_NAMES[int(rng.integers(len(OUTSIDE_NAMES)))]
                         description = f"{description}, ping {contact} on +1555{int(rng.integers(1000000, 9999999))}"

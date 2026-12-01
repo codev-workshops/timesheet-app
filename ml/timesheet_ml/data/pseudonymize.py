@@ -40,21 +40,44 @@ GENERIC_LOCAL_PARTS = frozenset(
 PLACEHOLDERS = ("<EMAIL>", "<URL>", "<PHONE>", "<CLIENT>", "<PERSON>", "<NAME>")
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-_URL = re.compile(r"\bhttps?://\S+|\bwww\.\S+", re.IGNORECASE)
-# Phone-like digit grouping only (e.g. +1 (555) 123-4567, 555-123-4567, +44 20 7946 0958):
-# a bare run of digits (ticket/order numbers) or a date plus time is not a phone number.
-_PHONE = re.compile(r"(?<![\w-])(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)[\s.-]?|\d{2,4}[\s.-])\d{3,4}[\s.-]\d{3,4}(?![\w-])")
-# Compact E.164 (+15551234567); grouped numbers are handled by _PHONE.
-_E164 = re.compile(r"(?<![\w+])\+\d{8,15}(?!\w)")
+_TLDS = "com|net|org|io|co|ai|dev|app|biz|info|me|us|uk|de|fr|in|au|ca"
+_URL = re.compile(rf"\bhttps?://\S+|\bwww\.\S+|(?<![\w@.-])(?:[A-Za-z0-9-]+\.)+(?:{_TLDS})\b(?:/\S*)?", re.IGNORECASE)
+# Dates and times are kept; any other run of 7+ digits joined by phone punctuation (spaces, dots, dashes,
+# slashes, parentheses, optional leading +) is a phone number: 07700 900123, (555)1234567, +15551234567.
+MIN_PHONE_DIGITS = 7
+_DATE_TIME = (
+    r"\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?|\d{1,2}:\d{2}(?::\d{2})?|\d{1,2}/\d{1,2}/\d{2,4}"
+)
+_NUMBERS = re.compile(rf"(?<!\d)(?P<keep>{_DATE_TIME})(?!\d)|(?<![\w+])(?P<num>\+?\(?\d(?:[\s().\-/]{{0,3}}\d)*)")
+# Validator: 7+ digits joined by any punctuation except commas (amounts), after dates/times are removed.
+_LOOSE_DIGITS = re.compile(r"\d(?:[^\w<>,]{0,3}\d){6,}")
+_LOOSE_DATE_TIME = re.compile(rf"(?<!\d)(?:{_DATE_TIME})(?!\d)")
+_LOOSE_CONTACT = re.compile(rf"\S@\S|://|\bwww\.|(?<![\w@.-])(?:[A-Za-z0-9-]+\.)+(?:{_TLDS})\b", re.IGNORECASE)
 # Word-like tokens; placeholders such as <CLIENT> are skipped by the guards.
 _WORD = re.compile(r"(?<![\w<])[^\W\d_]+(?:['’-][^\W\d_]+)*(?![\w>])")
-_ALLOWED_WORDS_FILE = Path(__file__).with_name("allowed_words.txt")
-ALLOWED_WORDS = frozenset(
-    line.strip()
-    for line in _ALLOWED_WORDS_FILE.read_text(encoding="utf-8").splitlines()
-    if line.strip() and not line.startswith("#")
+_CONTRACTION = re.compile(r"['’](?:s|t|re|ll|ve|d|m)$")
+_SENTENCE_END = re.compile(r"(?:^|[.!?;:\n(\[\"])\W*$")
+_NAME_PLACEHOLDER_GAP = re.compile(r"\s*<(?:NAME|PERSON)>\s*")
+# Words after which an ambiguous name (May, Will, Grace) is taken as a person.
+CONTACT_CUES = frozenset(
+    "ask asked call called cc contact contacted email emailed meet met message messaged per ping pinged "
+    "tell told text texted thank thanks with from".split()
 )
-_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+COMMON_AFTER_NAME = 3000
+
+
+def _word_file(name: str) -> list[str]:
+    text = Path(__file__).with_name(name).read_text(encoding="utf-8")
+    return [line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")]
+
+
+ALLOWED_WORDS = frozenset(_word_file("allowed_words.txt"))
+_ENGLISH = _word_file("english_words.txt")
+ENGLISH_WORDS = frozenset(_ENGLISH)
+COMMON_WORDS = frozenset(_ENGLISH[:COMMON_AFTER_NAME])
+_LEXICON = _word_file("name_lexicon.txt")
+NAME_LEXICON = frozenset(w for w in _LEXICON if not w.startswith("~"))
+AMBIGUOUS_NAMES = frozenset(w[1:] for w in _LEXICON if w.startswith("~"))
 _HONORIFIC_NAME = re.compile(r"\b(?:Mr|Mrs|Ms|Mx|Dr|Prof)\.?\s+[A-Z][A-Za-z'-]+")
 _LOCAL_PART_SPLIT = re.compile(r"[^a-z]+")
 
@@ -102,21 +125,71 @@ def person_name_tokens(emails: Iterable[str], extra_names: Iterable[str] = ()) -
     return tokens
 
 
-def _is_unknown_name(token: str) -> bool:
-    """A capitalized word that is not in the versioned allowlist (possessive 's ignored)."""
-    if not token[0].isupper():
-        return False
-    word = re.sub(r"['’]s$", "", token.lower())
-    return not all(part in ALLOWED_WORDS for part in re.split(r"['’-]", word) if part)
+def _parts(token: str) -> list[str]:
+    word = _CONTRACTION.sub("", token.lower())
+    return [p for p in re.split(r"['’-]", word) if len(p) > 1]
+
+
+def _scrub_number(m: re.Match) -> str:
+    num = m.group("num")
+    if num is None or sum(c.isdigit() for c in num) < MIN_PHONE_DIGITS:
+        return m.group(0)
+    return "<PHONE>"
+
+
+def name_spans(text: str) -> list[tuple[int, int]]:
+    """Spans of words that look like person names, whatever their case.
+
+    A word is a name when it is in the name lexicon; when it is an ambiguous name (May, Grace) right
+    after a contact cue, before a capitalized non-task word, or capitalized mid-sentence outside Title
+    Case text; when it is capitalized
+    and in neither the task allowlist nor the English word list; or when it directly follows a name
+    and is not a task word (capitalized) or a task/common word (lowercase), which catches surnames.
+    """
+    tokens = list(_WORD.finditer(text))
+    title_case = len(tokens) >= 3 and all(t.group(0)[0].isupper() for t in tokens)
+    spans, prev, prev_name = [], None, False
+    for i, t in enumerate(tokens):
+        token, parts = t.group(0), _parts(t.group(0))
+        gap = text[prev.end() : t.start()] if prev else text[: t.start()]
+        adjacent = prev is not None and gap.isspace()
+        after_name = (adjacent and prev_name) or bool(_NAME_PLACEHOLDER_GAP.fullmatch(gap))
+        cue = adjacent and prev.group(0).lower() in CONTACT_CUES
+        initial = prev is None and not gap.strip() or bool(_SENTENCE_END.search(text[: t.start()]))
+        cap = token[0].isupper()
+        if not parts:
+            is_name = False
+        elif any(p in NAME_LEXICON for p in parts):
+            is_name = True
+        elif after_name:
+            vocab = ALLOWED_WORDS if cap else ALLOWED_WORDS | COMMON_WORDS
+            is_name = not all(p in vocab for p in parts)
+        elif any(p in AMBIGUOUS_NAMES for p in parts):
+            nxt = tokens[i + 1] if i + 1 < len(tokens) else None
+            # "Grace Hopper reviewed": a capitalized non-task word right after makes it a full name.
+            full_name = (
+                cap
+                and nxt is not None
+                and text[t.end() : nxt.start()].isspace()
+                and nxt.group(0)[0].isupper()
+                and not all(p in ALLOWED_WORDS for p in _parts(nxt.group(0)))
+            )
+            is_name = cue or full_name or (cap and not initial and not title_case)
+        else:
+            is_name = cap and not all(p in ALLOWED_WORDS or p in ENGLISH_WORDS for p in parts)
+        if is_name:
+            spans.append((t.start(), t.end()))
+        prev, prev_name = t, is_name
+    return spans
 
 
 @dataclass(frozen=True)
 class Scrubber:
     """Replaces emails, URLs, phone numbers, client names and person names in free text.
 
-    Known client and person names (the vocabulary) are replaced first; then any
-    remaining capitalized word outside ``ALLOWED_WORDS`` becomes ``<NAME>``, which
-    catches names nobody listed without depending on which rows are in the build.
+    Known client and person names (the vocabulary) are replaced first; then ``name_spans`` replaces
+    every remaining word that looks like a name with ``<NAME>``. ``find`` is an independent, looser
+    check of the result: anything it reports fails the build.
     """
 
     client_ci: Optional[Pattern] = None
@@ -131,18 +204,19 @@ class Scrubber:
     def scrub(self, text: str) -> str:
         text = _EMAIL.sub("<EMAIL>", text)
         text = _URL.sub("<URL>", text)
-        text = _PHONE.sub(lambda m: m.group(0) if _ISO_DATE.match(m.group(0)) else "<PHONE>", text)
-        text = _E164.sub("<PHONE>", text)
+        text = _NUMBERS.sub(_scrub_number, text)
         text = _HONORIFIC_NAME.sub("<PERSON>", text)
         for placeholder, pattern in self._patterns():
             if pattern is not None:
                 text = pattern.sub(placeholder, text)
-        return _WORD.sub(lambda m: "<NAME>" if _is_unknown_name(m.group(0)) else m.group(0), text)
+        for start, end in reversed(name_spans(text)):
+            text = text[:start] + "<NAME>" + text[end:]
+        return text
 
     def find(self, text: str) -> list[str]:
-        hits = _EMAIL.findall(text) + _URL.findall(text) + _HONORIFIC_NAME.findall(text) + _E164.findall(text)
-        hits += [m.group(0) for m in _WORD.finditer(text) if _is_unknown_name(m.group(0))]
-        hits += [m.group(0) for m in _PHONE.finditer(text) if not _ISO_DATE.match(m.group(0))]
+        hits = _LOOSE_CONTACT.findall(text) + _HONORIFIC_NAME.findall(text)
+        hits += _LOOSE_DIGITS.findall(_LOOSE_DATE_TIME.sub(" ", text))
+        hits += [text[a:b] for a, b in name_spans(text)]
         for _, pattern in self._patterns():
             if pattern is not None:
                 hits.extend(m.group(0) for m in pattern.finditer(text))

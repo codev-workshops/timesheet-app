@@ -1,3 +1,5 @@
+import pytest
+
 from timesheet_ml.data.pseudonymize import Pseudonymizer, build_scrubber, person_name_tokens
 
 
@@ -20,12 +22,12 @@ def test_scrub_text_removes_pii():
     s = build_scrubber(["Acme Corp", "Initech", "HP"], ["alice.smith@example.com"])
     text = (
         "Call +1 (555) 123-4567 re ACME corp invoice, cc bob@example.com, see https://x.io/a "
-        "on 2025-01-06 10:30 with Alice and Dr. Ramirez for HP, ticket 1234567890"
+        "on 2025-01-06 10:30 with Alice and Dr. Ramirez for HP, ticket #4521, order 1234567890"
     )
     out = s.scrub(text)
     assert out == (
         "Call <PHONE> re <CLIENT> invoice, cc <EMAIL>, see <URL> "
-        "on 2025-01-06 10:30 with <PERSON> and <PERSON> for <CLIENT>, ticket 1234567890"
+        "on 2025-01-06 10:30 with <PERSON> and <PERSON> for <CLIENT>, ticket #4521, order <PHONE>"
     )
     assert s.find(out) == []
 
@@ -38,7 +40,8 @@ def test_short_client_names_are_case_sensitive():
 def test_find_reports_every_identifier_kind():
     s = build_scrubber(["Initech"], ["carol.lee@example.com"])
     hits = s.find("Initech: ping carol at 555-123-4567, https://x.io, Ms. Kim, a@b.co")
-    assert {"Initech", "carol", "555-123-4567", "https://x.io,", "Ms. Kim", "a@b.co"} <= set(hits)
+    for expected in ["Initech", "carol", "555-123-4567", "://", "Ms. Kim", "a@b"]:
+        assert any(expected in hit for hit in hits), expected
 
 
 def test_person_name_tokens():
@@ -54,9 +57,95 @@ def test_unknown_capitalized_names_and_compact_phones_are_scrubbed():
     out = s.scrub("Sync with Jane Synthetic, call +15551234567 about the Q3 API release")
     assert out == "Sync with <NAME> <NAME>, call <PHONE> about the Q3 API release"
     assert s.find(out) == []
-    assert s.find("Call Jane on +15551234567") == ["+15551234567", "Jane"]
+    assert set(s.find("Call Jane on +15551234567")) == {"15551234567", "Jane"}
 
 
 def test_allowlist_handles_possessives_and_hyphens():
     s = build_scrubber([])
     assert s.scrub("Follow-up on Customer's ticket for O'Brien") == "Follow-up on Customer's ticket for <NAME>"
+
+
+PHONES = [
+    "07700 900123",
+    "(555)1234567",
+    "(555) 123 4567",
+    "555.123.4567",
+    "555 123 4567",
+    "+44 20 7946 0958",
+    "+1-555-123-4567",
+    "+15551234567",
+    "5551234567",
+    "020 7946 0958",
+    "555-1234 x89",
+]
+
+
+@pytest.mark.parametrize("phone", PHONES)
+def test_phone_formats_are_scrubbed_and_validated(phone):
+    s = build_scrubber([])
+    out = s.scrub(f"Call back on {phone} today")
+    assert out.startswith("Call back on <PHONE>") and not any(c.isdigit() for c in out.split("x")[0]), out
+    assert s.find(f"Call back on {phone} today"), phone
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        "on 2025-01-06 10:30",
+        "2025-01-06T10:30:00+05:30",
+        "from 09:00 to 17:30",
+        "on 12/31/2025",
+        "ticket #4521",
+        "3.5 hours",
+        "budget 1,250,000",
+        "Q3 2025 roadmap",
+        "v1.2.3 release",
+    ],
+)
+def test_dates_times_and_short_numbers_are_kept(kept):
+    s = build_scrubber([])
+    assert s.scrub(kept) == kept and s.find(kept) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("jane synthetic reviewed the quote", "<NAME> <NAME> reviewed the quote"),
+        ("thanks priya, cc omar", "thanks <NAME>, cc <NAME>"),
+        ("ask May via email", "ask <NAME> via email"),
+        ("ask may about it", "ask <NAME> about it"),
+        ("Sync with Grace", "Sync with <NAME>"),
+        ("Grace Hopper reviewed", "<NAME> <NAME> reviewed"),
+        ("Notes from Zyxwvut", "Notes from <NAME>"),
+        ("met li wei", "met <NAME> <NAME>"),
+    ],
+)
+def test_lowercase_and_single_token_names_are_scrubbed(text, expected):
+    s = build_scrubber([])
+    assert s.scrub(text) == expected
+    assert s.find(text) and s.find(expected) == []
+
+
+TASK_TEXT = [
+    "Triage Elasticsearch Regression",
+    "Review API Design",
+    "Fix Login Bug",
+    "Monday standup",
+    "Upgrade Kubernetes Cluster",
+    "Migrate Postgres Database to AWS",
+    "Sprint Planning and Retro",
+    "Write Unit Tests for Billing Service",
+    "Deploy Hotfix to Production",
+    "QA the iOS Release Candidate",
+    "Prepare Quarterly KPI Report",
+    "Customer Onboarding Workshop",
+    "Investigate Memory Leak in Worker",
+    "Will update the docs",
+    "Grant Proposal Review",
+]
+
+
+@pytest.mark.parametrize("text", TASK_TEXT)
+def test_capitalized_task_words_are_not_redacted(text):
+    s = build_scrubber([])
+    assert s.scrub(text) == text and s.find(text) == []

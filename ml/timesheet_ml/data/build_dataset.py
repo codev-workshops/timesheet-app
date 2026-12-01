@@ -17,6 +17,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional, Sequence
@@ -27,14 +28,18 @@ from . import synthetic
 from .clean import DEPARTMENT_CATEGORIES, EXPORTED_DEPARTMENTS, CleaningConfig, cap_outliers, clean
 from .datacard import build_card, write_card
 from .extract import extract, extract_identifiers, is_synthetic_source
-from .pseudonymize import KEY_ENV_VAR, SYNTHETIC_DEV_KEY, Pseudonymizer, build_scrubber
+from .pseudonymize import KEY_ENV_VAR, PLACEHOLDERS, SYNTHETIC_DEV_KEY, Pseudonymizer, build_scrubber
 from .split import SPLITS, time_split
 
 SCHEMA_VERSION = 3
 LIMITATIONS = [
-    "Capitalized words outside the versioned allowlist (allowed_words.txt) become <NAME>, so some ordinary "
-    "words are over-redacted; lowercase names are caught only when they match a user's or client contact's "
-    "email local part, the --person-names-file denylist, or a client name known up to that split.",
+    "Names are detected heuristically: the name lexicon (name_lexicon.txt) in any case, ambiguous names "
+    "(May, Grace) after a contact cue or capitalized mid-sentence, capitalized words in neither "
+    "allowed_words.txt nor english_words.txt, the word after a detected name, and known users, client "
+    "contacts and clients. A lowercase name outside the lexicon (or an ordinary-word name at the start of a "
+    "sentence) can still pass, and some capitalized words are over-redacted (see privacy.placeholder_counts).",
+    "Any run of 7+ digits joined by spaces, dots, dashes, slashes or parentheses becomes <PHONE> (dates and "
+    "times are kept), so long order or ticket numbers are redacted too.",
     "Department text is reduced to an allowlist of categories; any other value is exported as 'Other'.",
     "Real-data export is disabled pending the COD-19 privacy review (minimization, tenant partitioning, "
     "access, retention); all published versions are synthetic.",
@@ -227,7 +232,7 @@ def prepare(config: BuildConfig) -> tuple[pd.DataFrame, dict]:
             "user_filter": bool(config.user_emails),
         },
         "pseudonymization": "HMAC-SHA256 (key not stored); descriptions scrubbed of emails, URLs, phone numbers, "
-        "client names, known person names (user email local parts, denylist) and honorific + name",
+        "client names and person names (known identities, honorifics, heuristic name detection)",
         "privacy": {
             "tenant_scope": "all users (explicit opt-in)"
             if config.all_users
@@ -237,9 +242,11 @@ def prepare(config: BuildConfig) -> tuple[pd.DataFrame, dict]:
             "client_key_scope": "per user",
             "department": "allowlisted categories only",
             "departments_mapped_to_other": int((out["department"] == "Other").sum()),
-            "person_name_detection": "known users and denylist only; other people's names are not detected",
+            "person_name_detection": "known users, client contacts and denylist, then heuristic name detection",
             "scrub_vocabulary": "per split, fit on that split and earlier ones (test: all clients in scope)",
-            "unknown_capitalized_words": "replaced with <NAME> unless in the versioned allowlist",
+            "unknown_capitalized_words": "replaced with <NAME> unless in allowed_words.txt or english_words.txt",
+            "placeholder_counts": {p: int(out["description"].str.count(re.escape(p)).sum()) for p in PLACEHOLDERS},
+            "descriptions_with_name_placeholder": int(out["description"].str.contains("<NAME>", regex=False).sum()),
         },
         "limitations": LIMITATIONS,
         "columns": COLUMNS,

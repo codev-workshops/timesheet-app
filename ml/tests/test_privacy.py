@@ -170,3 +170,43 @@ def test_edge_cases():
     assert clean(raw, CleaningConfig())[1]["dropped_invalid_hours"] == 1
     assert normalize_date("2025-03-04T23:30:00-05:00") == normalize_date(1741149000000) == "2025-03-05"
     assert normalize_date("2025-03-04T23:30:00") == "2025-03-04"
+
+
+def test_decoded_artifacts_have_no_phones_or_lowercase_names_in_any_format(tmp_path, monkeypatch):
+    monkeypatch.setenv(KEY_ENV_VAR, "test-key")
+    db = tmp_path / "fixture.sqlite"
+    conn = sqlite3.connect(db)
+    conn.executescript(synthetic._SCHEMA)
+    conn.execute(f"CREATE TABLE {SYNTHETIC_MARKER_TABLE} (seed INTEGER NOT NULL)")
+    owner = "sam.user@example.com"
+    conn.execute("INSERT INTO users (email) VALUES (?)", (owner,))
+    conn.execute("INSERT INTO clients (id, name, department, user_email) VALUES (1, 'Acme', 'Sales', ?)", (owner,))
+    phones = ["07700 900123", "(555)1234567", "555.123.4567", "+44 20 7946 0958", "5551234567", "+15551234567"]
+    texts = [f"jane synthetic reviewed the quote; ask May via {p}" for p in phones]
+    texts += ["thanks priya, cc omar", "Triage Elasticsearch Regression", "Sync with Grace"]
+    days = ["2025-01-06", "2025-01-07", "2025-01-08", "2025-01-09"]
+    for i, text in enumerate(texts * 2):
+        conn.execute(
+            "INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES (1, ?, ?, ?, ?)",
+            (owner, 1 + i * 0.25, text, days[i % 4]),
+        )
+    conn.commit()
+    conn.close()
+    out = build_dataset(_db_config(db, tmp_path / "out", val_start="2025-01-08", test_start="2025-01-09"))
+    kept = []
+    for path in sorted(out.glob("*.csv")) + sorted(out.glob("*.parquet")):
+        frame = pd.read_csv(path) if path.suffix == ".csv" else pd.read_parquet(path)
+        text = " ".join(frame["description"].astype(str))
+        lowered = text.lower()
+        for leaked in ["jane", "synthetic", "priya", "omar", "may", "grace", "7946", "1234567", "900123", "4567"]:
+            assert leaked not in lowered, (path.name, leaked)
+        kept.append("Triage Elasticsearch Regression" in text)
+    assert any(kept)
+
+
+def test_validator_fails_the_build_on_what_the_scrubber_misses(tmp_path, monkeypatch, small_config):
+    from timesheet_ml.data import pseudonymize
+
+    monkeypatch.setattr(pseudonymize.Scrubber, "scrub", lambda self, text: text)
+    with pytest.raises(RuntimeError, match="PII check failed"):
+        build_dataset(BuildConfig(use_synthetic=True, synthetic=small_config, output_dir=tmp_path))
