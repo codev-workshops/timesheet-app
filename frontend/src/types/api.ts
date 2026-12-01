@@ -18,7 +18,9 @@ export interface WorkEntry {
   client_id: number;
   hours: number;
   description: string | null;
-  date: string;
+  date: string | number;
+  predicted_hours: number | null;
+  prediction_model_version: string | null;
   created_at: string;
   updated_at: string;
   client_name?: string;
@@ -28,9 +30,20 @@ export interface WorkEntryWithClient extends WorkEntry {
   client_name: string;
 }
 
+export interface ClientReportEntry {
+  id: number;
+  hours: number;
+  description: string | null;
+  date: string | number;
+  created_at: string;
+  updated_at: string;
+  predicted_hours?: number | null;
+  prediction_model_version?: string | null;
+}
+
 export interface ClientReport {
-  client: Client;
-  workEntries: WorkEntry[];
+  client: Pick<Client, 'id' | 'name'>;
+  workEntries: ClientReportEntry[];
   totalHours: number;
   entryCount: number;
 }
@@ -54,13 +67,41 @@ export interface CreateWorkEntryRequest {
   hours: number;
   description?: string;
   date: string;
+  predictedHours?: number;
+  predictionModelVersion?: string;
 }
 
-export interface UpdateWorkEntryRequest {
-  clientId?: number;
-  hours?: number;
-  description?: string;
-  date?: string;
+export type UpdateWorkEntryRequest = Partial<CreateWorkEntryRequest>;
+
+export interface PredictDurationRequest {
+  description: string;
+  clientId?: number | null;
+  date?: string | null;
+}
+
+export interface PredictDurationResponse {
+  predictedHours: number;
+  lowerHours: number;
+  upperHours: number;
+  intervalLevel: number;
+  confidence: number | null;
+  modelVersion: string;
+}
+
+export interface PredictionAccuracyByClient {
+  clientId: number;
+  count: number;
+  mae: number;
+  withinHalfHourRate: number;
+}
+
+export interface PredictionAccuracy {
+  count: number;
+  mae: number | null;
+  withinHalfHourRate: number | null;
+  toleranceHours: number;
+  modelVersion: string | null;
+  byClient: PredictionAccuracyByClient[];
 }
 
 export interface LoginRequest {

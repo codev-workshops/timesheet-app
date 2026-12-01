@@ -1,0 +1,43 @@
+# Standalone dev/QE harness (COD-11 AC-11): backend + ml-serving on an internal-only network.
+# Synthetic data only. Run from ml/serving: docker compose --env-file .env up -d --build
+# No ML host port is published; the backend reaches the service at http://ml-serving:8000.
+name: timesheet-ml-serving
+
+services:
+  ml-serving:
+    build:
+      context: ..
+      dockerfile: serving/Dockerfile
+    environment:
+      ML_SERVICE_JWT_SECRET: ${ML_SERVICE_JWT_SECRET:?set ML_SERVICE_JWT_SECRET (>= 32 bytes)}
+      TIMESHEET_ML_PSEUDONYM_KEY: ${TIMESHEET_ML_PSEUDONYM_KEY:?set TIMESHEET_ML_PSEUDONYM_KEY}
+      ML_MODEL_ROOT: /app/models
+      ML_MODEL_DIR: ""
+      # Trusted bundle pin of the approved cod10-01f21ac1f5b4 release (both files, AC-4).
+      ML_MODEL_SHA256: ${ML_MODEL_SHA256:-42d873f72d734b0c4744fde4e76ba7da4ed8c4c05043172d42fb3c1dfaf63480}
+    volumes:
+      - type: bind
+        source: ${ML_MODEL_HOST_DIR:-../models/cod10-01f21ac1f5b4}
+        target: /app/models
+        read_only: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks:
+      - ml-private
+
+  backend:
+    build:
+      context: ../..
+      dockerfile: docker/Dockerfile
+    environment:
+      ML_SERVICE_URL: http://ml-serving:8000
+      ML_SERVICE_JWT_SECRET: ${ML_SERVICE_JWT_SECRET:?set ML_SERVICE_JWT_SECRET (>= 32 bytes)}
+    depends_on:
+      - ml-serving
+    networks:
+      - ml-private
+
+networks:
+  ml-private:
+    internal: true

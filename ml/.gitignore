@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.pytest_cache/
+artifacts/
+*.sqlite
+.coverage
+htmlcov/
+.venv-serving/
+serving/.env
+latency.json

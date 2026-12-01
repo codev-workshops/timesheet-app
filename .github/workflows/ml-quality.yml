@@ -1,0 +1,95 @@
+name: ML Quality Checks
+
+on:
+  pull_request:
+    paths:
+      - 'ml/**'
+      - '.github/workflows/ml-quality.yml'
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    name: ML Quality Gate (Test Coverage)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install locked dependencies
+        run: python -m pip install --require-hashes -r requirements.lock
+      - name: Lint Python code
+        run: ruff check . && ruff format --check .
+      - name: Run tests and enforce coverage
+        run: python -m pytest tests --cov=timesheet_ml --cov-branch --cov-report=term-missing --cov-fail-under=80
+
+  security-audit:
+    name: ML Security Audit (CVE Check)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pip-audit
+        run: python -m pip install pip-audit==2.10.1
+      - name: Audit locked dependencies
+        run: python -m pip_audit --strict --disable-pip --require-hashes -r requirements.lock
+
+  serving:
+    name: ML Serving Gate (Tests, Coverage, Latency)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install serving lock
+        run: python -m pip install --require-hashes -r serving/requirements.lock
+      - name: Lint Python code
+        run: ruff check . && ruff format --check .
+      - name: Run training and serving suites with serving coverage floor
+        run: python -m pytest --cov=timesheet_serving --cov-branch --cov-report=term-missing --cov-fail-under=90
+      - name: Check committed OpenAPI contract
+        run: PYTHONPATH=.:serving python -m timesheet_serving.contract /tmp/openapi.json && diff -u serving/contract/openapi.json /tmp/openapi.json
+      - name: AC-10 latency benchmark (p95 < 100 ms)
+        run: PYTHONPATH=.:serving python serving/scripts/latency.py --json latency.json
+
+  serving-audit:
+    name: ML Serving Security Audit (CVE Check)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pip-audit
+        run: python -m pip install pip-audit==2.10.1
+      - name: Audit serving lock
+        run: python -m pip_audit --strict --disable-pip --require-hashes -r serving/requirements.lock
+
+  serving-compose:
+    name: ML Serving Compose Harness (T38)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Compose smoke test
+        run: bash ml/serving/scripts/compose_smoke.sh

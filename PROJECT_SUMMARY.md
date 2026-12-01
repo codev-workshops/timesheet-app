@@ -10,7 +10,7 @@ A full-stack web application for tracking employee hourly work across different 
 
 All original requirements have been fully implemented:
 
-- ✅ **User authentication** - Email-based login with JWT tokens
+- ✅ **User login** - Email-based development login
 - ✅ **Client management** - Full CRUD operations (Create, Read, Update, Delete)
 - ✅ **Work entry management** - Track hourly work with date, hours, and descriptions
 - ✅ **Reporting** - View detailed reports for each client
@@ -26,7 +26,7 @@ All original requirements have been fully implemented:
 - **UI Library**: Material UI for professional, responsive design
 - **State Management**: React Query for server state, Context API for auth
 - **Routing**: React Router v6 for navigation
-- **HTTP Client**: Axios with JWT interceptors
+- **HTTP Client**: Axios with the app's email-header interceptor
 
 **Key Pages:**
 - Login Page - Email-based authentication
@@ -38,7 +38,7 @@ All original requirements have been fully implemented:
 ### Backend (Node.js + Express)
 - **Runtime**: Node.js with Express framework
 - **Database**: SQLite in-memory (as specified)
-- **Authentication**: JWT tokens with 24-hour expiration
+- **Authentication**: Legacy email-header identity; internal ML service JWTs are separate
 - **Validation**: Joi schemas for input validation
 - **Security**: CORS, Helmet, Rate Limiting
 - **Export**: PDFKit for PDF, csv-writer for CSV
@@ -48,6 +48,21 @@ All original requirements have been fully implemented:
 - `/api/clients/*` - Client CRUD operations
 - `/api/work-entries/*` - Work entry management
 - `/api/reports/*` - Reporting and export
+- `POST /api/predictions/duration`, `GET /api/predictions/accuracy` - Synthetic-only suggestion and saved-pair accuracy
+
+### Synthetic duration suggestions
+
+Browser → Express `/api/predictions/duration` → private FastAPI `ml-serving` `POST /predict`.
+Express verifies the synthetic caller and client ownership, then signs the server-to-server
+request. The approved `cod10-01f21ac1f5b4` bundle has separate tenant models. No service, tenant
+model or verified identity means no suggestion or fallback estimate; manual work entries remain available.
+
+Work entries can store the displayed hours and model version. Express serves caller-scoped
+`/api/predictions/accuracy` (including per-client counts, MAE in hours and rates from 0 to 1); the
+Dashboard and Reports display percent, and Reports shows stored predicted hours. These values
+describe **suggestion shown vs hours saved**, not hold-out performance; E2E data is never training data.
+See the [model card](ml/MODEL_CARD.md), [security review](ml/SECURITY_REVIEW.md), and
+[E2E/load results](docs/ml/e2e-results.md).
 
 ---
 
@@ -135,6 +150,24 @@ npm run dev
 **Access the app:**
 Open http://localhost:5173 and log in with any email address.
 
+### Synthetic ML QE
+
+Use the [README setup](README.md#run-locally) to install dependencies and export ephemeral fixture
+credentials. Run the following **from `e2e/`** with the standalone backend and frontend stopped:
+
+```bash
+node live-fixture.cjs up
+COD20_LIVE=1 npm run test:e2e
+node check-live-report.cjs
+node live-load.cjs > .cod20/latency-first.json
+node live-load.cjs --compare .cod20/latency-first.json > .cod20/latency-second.json
+node live-fixture.cjs down
+```
+
+The Compose harness starts Express on loopback :3001 and private serving without a host port.
+Playwright starts the frontend on :5173. Plain `cd e2e && npm run test:e2e` still runs the stubbed suite.
+The HTTP load script runs 50 warmups and 1,000 samples at each of concurrency 1 and 10.
+
 ---
 
 ## ⚠️ Important Considerations
@@ -153,6 +186,32 @@ Open http://localhost:5173 and log in with any email address.
 - Set strong `JWT_SECRET` in production
 - Configure `FRONTEND_URL` for CORS
 - See `.env.example` files for all options
+
+**ML configuration** (see the [full configuration table](README.md#ml-configuration)):
+
+- `ML_PREDICTIONS_ENABLED` defaults off; enable only for synthetic QE.
+  `ML_PREDICTIONS_SYNTHETIC_ALLOWLIST` has no default and lists permitted verified fixture identities.
+- `ML_SERVICE_URL` is unset by default (Compose uses `http://ml-serving:8000`);
+  `ML_SERVICE_TIMEOUT_MS` is the proxy deadline, default `1500`.
+- `ML_SERVICE_JWT_SECRET` (signing/verification, ≥32 bytes) and `TIMESHEET_ML_PSEUDONYM_KEY`
+  (tenant/client pseudonyms) have no default — **secret — never commit**. The fixture loads only
+  the synthetic bundle's development pseudonym key.
+- `ML_MODEL_ROOT` defaults to `/app/models`; `ML_MODEL_DIR` defaults to the root itself.
+  `ML_MODEL_HOST_DIR` defaults to the pinned bundle directory in Compose; `ML_MODEL_SHA256` has
+  no app default and Compose pins the approved digest.
+- `ML_PREDICTION_RATE_LIMIT_IP`, `ML_PREDICTION_RATE_LIMIT_USER` and
+  `ML_PREDICTION_RATE_LIMIT_WINDOW_MS` default to `120` per IP, `60` per user and `60000` ms.
+  `ML_PREDICTION_TRUSTED_PROXIES` is unset; forwarding headers are not trusted in QE.
+- `ML_RATE_LIMIT_PER_TENANT` and `ML_INFERENCE_MAX_WORKERS` default to `60` and `2`; the
+  QE overlay raises these to `100000` and `10` for benchmarking.
+- `COD20_LIVE` defaults off and selects the live suite. `COD20_FIXTURE_KEY` has no default and
+  verifies the loopback fixture capability — **secret — never commit**.
+
+### Known Limitations
+
+ML is restricted to synthetic development/QE, never real tenants or production. Browser-supplied
+`x-user-email` is not verified identity. The in-process QE fixture is not an identity solution;
+live exposure waits for a verified session/token or trusted gateway.
 
 ---
 

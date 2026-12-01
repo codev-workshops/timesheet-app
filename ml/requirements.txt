@@ -1,0 +1,14 @@
+# Exact pins: Parquet bytes and the data card's file sha256 values depend on these versions.
+numpy==2.5.5
+pandas==2.3.3
+pyarrow==26.0.1
+scipy==1.18.1
+scikit-learn==1.9.1
+joblib==1.6.0
+pytest==9.2.0
+pytest-cov==7.1.0
+ruff==0.17.6
+# Optional, only needed for --db-url postgresql://...
+# psycopg2-binary>=2.9
+# Optional, only needed when FeatureConfig(use_embeddings=True)
+# sentence-transformers>=3.0

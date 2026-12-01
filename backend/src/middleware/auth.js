@@ -1,18 +1,26 @@
 const { getDatabase } = require('../database/init');
 
-// Simple email-based authentication middleware
-function authenticateUser(req, res, next) {
+function readLegacyUserEmail(req, res) {
   const userEmail = req.headers['x-user-email'];
   
   if (!userEmail) {
-    return res.status(401).json({ error: 'User email required in x-user-email header' });
+    res.status(401).json({ error: 'User email required in x-user-email header' });
+    return null;
   }
 
   // Validate email format
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   if (!emailRegex.test(userEmail)) {
-    return res.status(400).json({ error: 'Invalid email format' });
+    res.status(400).json({ error: 'Invalid email format' });
+    return null;
   }
+  return userEmail;
+}
+
+// Simple email-based authentication middleware
+function authenticateUser(req, res, next) {
+  const userEmail = readLegacyUserEmail(req, res);
+  if (!userEmail) return;
 
   const db = getDatabase();
   
@@ -41,6 +49,21 @@ function authenticateUser(req, res, next) {
   });
 }
 
+function requireVerifiedUser(req, res, next) {
+  if (typeof req.userEmail !== 'string' || !req.userEmail) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  next();
+}
+
+function rejectUnverifiedPrediction(req, res) {
+  if (readLegacyUserEmail(req, res)) {
+    res.status(503).json({ error: 'Verified prediction identity unavailable' });
+  }
+}
+
 module.exports = {
-  authenticateUser
+  authenticateUser,
+  requireVerifiedUser,
+  rejectUnverifiedPrediction
 };

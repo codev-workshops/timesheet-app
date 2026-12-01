@@ -8,52 +8,68 @@ const authRoutes = require('./routes/auth');
 const clientRoutes = require('./routes/clients');
 const workEntryRoutes = require('./routes/workEntries');
 const reportRoutes = require('./routes/reports');
+const { createPredictionsHandler, createPredictionAccuracyRouter } = require('./routes/predictions');
 
 const { initializeDatabase } = require('./database/init');
 const { errorHandler } = require('./middleware/errorHandler');
+const { accessLogFormat } = require('./middleware/requestLogging');
 
-const app = express();
 const PORT = process.env.PORT || 3001;
 
-// Security middleware
-app.use(helmet());
-app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:5173',
-  credentials: true
-}));
+function createApp(options = {}) {
+  const app = express();
 
-// Rate limiting
-const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100 // limit each IP to 100 requests per windowMs
-});
-app.use(limiter);
+  // Security middleware
+  app.use(helmet());
+  app.use(cors({
+    origin: process.env.FRONTEND_URL || 'http://localhost:5173',
+    credentials: true
+  }));
 
-// Logging
-app.use(morgan('combined'));
+  // Dedicated ML prediction proxy: mounted before global limiter, morgan, and 10mb body parsers
+  const predictionsHandler = options.predictionsHandler || createPredictionsHandler(options.predictions);
+  app.all('/api/predictions/duration', predictionsHandler);
 
-// Body parsing
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
+  // Rate limiting
+  const limiter = rateLimit({
+    windowMs: options.globalRateLimitWindowMs || 15 * 60 * 1000, // 15 minutes
+    max: options.globalRateLimitMax || 100 // limit each IP to 100 requests per windowMs
+  });
+  app.use(limiter);
 
-// Health check
-app.get('/health', (req, res) => {
-  res.status(200).json({ status: 'OK', timestamp: new Date().toISOString() });
-});
+  // Logging
+  app.use(options.morganMiddleware || morgan(accessLogFormat));
 
-// Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/clients', clientRoutes);
-app.use('/api/work-entries', workEntryRoutes);
-app.use('/api/reports', reportRoutes);
+  // Body parsing
+  app.use(express.json({ limit: '10mb' }));
+  app.use(express.urlencoded({ extended: true }));
 
-// Error handling
-app.use(errorHandler);
+  // Health check
+  app.get('/health', (req, res) => {
+    res.status(200).json({ status: 'OK', timestamp: new Date().toISOString() });
+  });
 
-// 404 handler
-app.use('*', (req, res) => {
-  res.status(404).json({ error: 'Route not found' });
-});
+  // Routes
+  app.use('/api/auth', authRoutes);
+  app.use('/api/clients', clientRoutes);
+  app.use('/api/work-entries', options.verifiedPredictionIdentity
+    ? workEntryRoutes.createWorkEntryRouter(options.verifiedPredictionIdentity)
+    : workEntryRoutes);
+  app.use('/api/reports', reportRoutes);
+  app.use('/api/predictions', createPredictionAccuracyRouter(options.verifiedPredictionIdentity));
+
+  // Error handling
+  app.use(options.errorHandler || errorHandler);
+
+  // 404 handler
+  app.use('*', (req, res) => {
+    res.status(404).json({ error: 'Route not found' });
+  });
+
+  return app;
+}
+
+const app = createApp();
 
 // Initialize database and start server
 async function startServer() {
@@ -69,6 +85,9 @@ async function startServer() {
   }
 }
 
-startServer();
+if (require.main === module) {
+  startServer();
+}
 
+app.createApp = createApp;
 module.exports = app;

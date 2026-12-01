@@ -1,0 +1,29 @@
+name: Backend Quality Checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'docker/**'
+      - 'ml/serving/contract/**'
+      - '.github/workflows/backend-quality.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend Tests and Lint
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm ci
+      - run: npm test -- --ci --runInBand
+      - run: npm run lint

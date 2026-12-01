@@ -36,6 +36,10 @@ A Node.js/Express backend API for employee time tracking application with SQLite
 - `GET /api/reports/export/csv/:clientId` - Export client report as CSV
 - `GET /api/reports/export/pdf/:clientId` - Export client report as PDF
 
+### ML Duration Predictions (Synthetic Dev/QE Only, Off by Default)
+- `POST /api/predictions/duration` - Same-origin proxy to the private ML serving service. See [PREDICTIONS.md](./PREDICTIONS.md) for contract, configuration defaults, rate-limit knobs, trusted proxy behavior, and privacy/retention notes.
+- `GET /api/predictions/accuracy` - Aggregate the verified caller's saved suggestions. See [COD-13 fields and accuracy](./PREDICTIONS.md#saved-predictions-and-accuracy-cod-13) for the synthetic-only write and read contracts.
+
 ## Installation
 
 1. Install dependencies:
@@ -86,6 +90,8 @@ x-user-email: user@company.com
 - `client_id` (INTEGER, FOREIGN KEY)
 - `user_email` (TEXT, FOREIGN KEY)
 - `hours` (DECIMAL)
+- `predicted_hours` (DECIMAL, nullable)
+- `prediction_model_version` (TEXT, nullable)
 - `description` (TEXT)
 - `date` (DATE)
 - `created_at` (DATETIME)
