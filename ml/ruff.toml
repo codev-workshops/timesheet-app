@@ -1,0 +1,7 @@
+line-length = 120
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "I", "W"]
+# Line length is left to `ruff format`; long f-strings in the data card stay readable.
+ignore = ["E501"]
