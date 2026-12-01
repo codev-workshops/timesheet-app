@@ -126,7 +126,6 @@ jobs:
       - name: Run tests with coverage
         id: coverage
         working-directory: frontend
-        continue-on-error: true
         run: |
           set +e
           COVERAGE_OUTPUT=$(npm run test:coverage 2>&1)
@@ -152,21 +151,22 @@ jobs:
               echo "TABLE_EOF"
             } >> "$GITHUB_OUTPUT"
 
-            echo "::warning::Test coverage is below the 80% threshold."
+            echo "::error::Frontend tests or coverage thresholds failed."
+            exit "$COVERAGE_EXIT"
           else
             echo "coverage_failed=false" >> "$GITHUB_OUTPUT"
             echo "All coverage thresholds met."
           fi
 
       - name: Comment findings on PR
-        if: steps.coverage.outputs.coverage_failed == 'true'
+        if: failure() && steps.coverage.outputs.coverage_failed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           COMMENT=$(cat <<'EOF'
-          ## Quality Gate Warning – Test Coverage
+          ## Quality Gate Failure – Frontend Tests and Coverage
 
-          Unit test coverage is below the recommended **80% threshold** for `frontend/src/components/`.
+          Frontend tests failed or coverage fell below the thresholds configured in `frontend/vite.config.ts`.
 
           ### Coverage Failures
 
@@ -182,7 +182,7 @@ jobs:
 
           ### Recommended Fix
 
-          Add unit tests in `frontend/src/components/__tests__/` to bring coverage above 80% for branches, functions, lines, and statements. Use vitest with `@testing-library/react`. Do not modify source components or lower the thresholds in `vite.config.ts`.
+          Review the test log and add or update Vitest tests to meet the configured thresholds for branches, functions, lines, and statements.
           EOF
           )
 
