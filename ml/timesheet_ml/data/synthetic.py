@@ -5,6 +5,7 @@ PII in descriptions, mixed date encodings) so the cleaning steps are exercised.
 
     python -m timesheet_ml.data.synthetic --out synthetic.sqlite --seed 42
 """
+
 from __future__ import annotations
 
 import argparse
@@ -15,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 import numpy as np
 import pandas as pd
 
-from .extract import RAW_COLUMNS
+from .extract import RAW_COLUMNS, SYNTHETIC_MARKER_TABLE
 
 FEATURES = ["billing", "login", "reporting", "search", "notifications", "onboarding", "export", "dashboard"]
 
@@ -81,19 +82,33 @@ class SyntheticConfig:
     duplicate_rate: float = 0.02
     outlier_rate: float = 0.005
     pii_rate: float = 0.03
+    free_text_department_rate: float = 0.15
+
+
+def _full_name(users: list[str], rng: np.random.Generator) -> str:
+    first, last = users[int(rng.integers(len(users)))].split("@", 1)[0].split(".", 1)
+    return f"{first.title()} {last.rstrip('0123456789').title()}"
 
 
 def generate(config: SyntheticConfig = SyntheticConfig()) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return ``(clients, work_entries)`` frames shaped like the backend tables."""
+    if config.n_users < 1 or config.n_days < 1:
+        raise ValueError("Synthetic data needs at least one user and one day")
     rng = np.random.default_rng(config.seed)
-    users = [f"{FIRST_NAMES[i % 10]}.{LAST_NAMES[(i * 3) % 10]}{i // 10 or ''}@example.com" for i in range(config.n_users)]
+    users = [
+        f"{FIRST_NAMES[i % 10]}.{LAST_NAMES[(i * 3) % 10]}{i // 10 or ''}@example.com" for i in range(config.n_users)
+    ]
 
     client_rows = []
     for user in users:
         for idx in sorted(rng.choice(len(COMPANIES), size=int(rng.integers(3, 6)), replace=False)):
             name, dept = COMPANIES[idx]
+            # Free-text departments with a person's name in them, as users type them.
+            stored = (
+                f"{dept} (lead: {_full_name(users, rng)})" if rng.random() < config.free_text_department_rate else dept
+            )
             client_rows.append(
-                {"id": len(client_rows) + 1, "name": name, "department": dept, "user_email": user}
+                {"id": len(client_rows) + 1, "name": name, "department": stored, "task_area": dept, "user_email": user}
             )
     clients = pd.DataFrame(client_rows)
 
@@ -107,7 +122,8 @@ def generate(config: SyntheticConfig = SyntheticConfig()) -> tuple[pd.DataFrame,
             user_clients = clients[clients["user_email"] == user]
             for _ in range(int(rng.poisson(config.entries_per_workday))):
                 client = user_clients.iloc[int(rng.integers(len(user_clients)))]
-                template, base_hours = TASKS[client["department"]][int(rng.integers(len(TASKS[client["department"]])))]
+                tasks = TASKS[client["task_area"]]
+                template, base_hours = tasks[int(rng.integers(len(tasks)))]
                 description = template.format(f=FEATURES[int(rng.integers(len(FEATURES)))])
                 hours = float(np.clip(np.round(rng.lognormal(np.log(base_hours), 0.35) * 4) / 4, 0.25, 12))
 
@@ -117,7 +133,13 @@ def generate(config: SyntheticConfig = SyntheticConfig()) -> tuple[pd.DataFrame,
                 elif roll < config.empty_rate + config.short_rate:
                     description = SHORT_NOISE[int(rng.integers(len(SHORT_NOISE)))]
                 elif roll < config.empty_rate + config.short_rate + config.pii_rate:
-                    description = f"{description} for {client['name']}, cc {user}"
+                    variant = int(rng.integers(3))
+                    if variant == 0:
+                        description = f"{description} for {client['name']}, cc {user}"
+                    elif variant == 1:
+                        description = f"{description} with {_full_name(users, rng)}"
+                    else:
+                        description = f"{description}, call Dr. {LAST_NAMES[int(rng.integers(10))].title()} at 555-201-{int(rng.integers(1000, 9999))}"
                 if rng.random() < config.outlier_rate:
                     hours = float(np.round(rng.uniform(16, 24) * 4) / 4)
 
@@ -134,6 +156,7 @@ def generate(config: SyntheticConfig = SyntheticConfig()) -> tuple[pd.DataFrame,
                 if rng.random() < config.duplicate_rate:
                     entries.append({**entries[-1], "id": len(entries) + 1})
 
+    clients = clients.drop(columns="task_area")
     work_entries = pd.DataFrame(entries)
     # Mimic node-sqlite3, which stores JS Date objects as epoch milliseconds.
     as_epoch = rng.random(len(work_entries)) < 0.2
@@ -142,6 +165,14 @@ def generate(config: SyntheticConfig = SyntheticConfig()) -> tuple[pd.DataFrame,
         for d, e in zip(work_entries["date"], as_epoch)
     ]
     return clients, work_entries
+
+
+def to_identifiers(clients: pd.DataFrame) -> pd.DataFrame:
+    """Same shape :func:`extract.extract_identifiers` returns."""
+    email = clients["email"] if "email" in clients else pd.Series([None] * len(clients))
+    return pd.DataFrame(
+        {"client_name": clients["name"], "client_email": email.to_numpy(), "user_email": clients["user_email"]}
+    )
 
 
 def to_raw(clients: pd.DataFrame, work_entries: pd.DataFrame) -> pd.DataFrame:
@@ -176,6 +207,8 @@ def write_sqlite(path: str, config: SyntheticConfig = SyntheticConfig()) -> None
     conn = sqlite3.connect(path)
     try:
         conn.executescript(_SCHEMA)
+        conn.execute(f"CREATE TABLE {SYNTHETIC_MARKER_TABLE} (seed INTEGER NOT NULL)")
+        conn.execute(f"INSERT INTO {SYNTHETIC_MARKER_TABLE} (seed) VALUES (?)", (config.seed,))
         conn.executemany("INSERT INTO users (email) VALUES (?)", [(u,) for u in sorted(clients["user_email"].unique())])
         conn.executemany(
             "INSERT INTO clients (id, name, department, user_email) VALUES (?, ?, ?, ?)",

@@ -1,4 +1,13 @@
-from timesheet_ml.data.extract import RAW_COLUMNS, build_query, extract, normalize_date
+import sqlite3
+
+from timesheet_ml.data.extract import (
+    RAW_COLUMNS,
+    SYNTHETIC_MARKER_TABLE,
+    build_query,
+    extract,
+    is_synthetic_source,
+    normalize_date,
+)
 from timesheet_ml.data.synthetic import generate, to_raw
 
 
@@ -24,6 +33,18 @@ def test_user_filter_is_bound_not_interpolated(synthetic_db):
     filtered = extract(f"sqlite:///{synthetic_db}", [one_user])
     assert set(filtered["user_email"]) == {one_user}
     assert extract(f"sqlite:///{synthetic_db}", ["x' OR '1'='1"]).empty
+    assert set(extract(f"sqlite:///{synthetic_db}", [one_user.upper()])["user_email"]) == {one_user}
+
+
+def test_synthetic_marker(synthetic_db):
+    url = f"sqlite:///{synthetic_db}"
+    assert is_synthetic_source(url)
+    conn = sqlite3.connect(synthetic_db)
+    conn.execute(f"DROP TABLE {SYNTHETIC_MARKER_TABLE}")
+    conn.commit()
+    conn.close()
+    assert not is_synthetic_source(url)
+    assert not is_synthetic_source("postgresql://u@h/db")
 
 
 def test_normalize_date_variants():

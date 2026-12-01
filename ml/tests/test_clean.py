@@ -1,6 +1,6 @@
 import pandas as pd
 
-from timesheet_ml.data.clean import CleaningConfig, cap_outliers, clean
+from timesheet_ml.data.clean import CleaningConfig, cap_outliers, clean, normalize_department
 
 
 def _raw(rows):
@@ -40,3 +40,10 @@ def test_clean_rules():
 
 def test_cap_outliers():
     assert cap_outliers(pd.Series([1.0, 5.0, 20.0]), 6.0).tolist() == [1.0, 5.0, 6.0]
+
+
+def test_department_is_mapped_to_allowlisted_categories():
+    assert normalize_department(" engineering ") == "Engineering"
+    assert normalize_department("Engineering (lead: Alice Smith)") == "Other"
+    assert normalize_department("") == "Unknown"
+    assert normalize_department(None) == "Unknown"

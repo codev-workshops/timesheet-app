@@ -1,4 +1,5 @@
 """Cleaning rules: normalize, drop unusable rows, dedupe, cap outliers."""
+
 from __future__ import annotations
 
 import re
@@ -9,6 +10,23 @@ import pandas as pd
 from .extract import normalize_date
 
 _WHITESPACE = re.compile(r"\s+")
+
+# `clients.department` is free text; only these category names are exported, anything else is "Other".
+DEPARTMENT_CATEGORIES = (
+    "Design",
+    "Engineering",
+    "Finance",
+    "HR",
+    "IT",
+    "Legal",
+    "Marketing",
+    "Operations",
+    "Product",
+    "Sales",
+    "Support",
+)
+_DEPARTMENT_LOOKUP = {d.lower(): d for d in DEPARTMENT_CATEGORIES}
+EXPORTED_DEPARTMENTS = frozenset(DEPARTMENT_CATEGORIES) | {"Other", "Unknown"}
 
 
 @dataclass(frozen=True)
@@ -25,6 +43,13 @@ def normalize_text(value) -> str:
     return _WHITESPACE.sub(" ", str(value)).strip()
 
 
+def normalize_department(value) -> str:
+    text = normalize_text(value)
+    if not text:
+        return "Unknown"
+    return _DEPARTMENT_LOOKUP.get(text.lower(), "Other")
+
+
 def clean(raw: pd.DataFrame, config: CleaningConfig) -> tuple[pd.DataFrame, dict]:
     """Return ``(cleaned, stats)`` where stats counts rows dropped per rule."""
     df = raw.copy()
@@ -36,7 +61,8 @@ def clean(raw: pd.DataFrame, config: CleaningConfig) -> tuple[pd.DataFrame, dict
     df = df[mask]
 
     df["hours"] = pd.to_numeric(df["hours"], errors="coerce")
-    mask = df["hours"].notna() & (df["hours"] > 0) & (df["hours"] <= config.max_hours)
+    # Hours are exported at 2 decimals, so anything that rounds to 0 is invalid too.
+    mask = df["hours"].notna() & (df["hours"].round(2) > 0) & (df["hours"] <= config.max_hours)
     stats["dropped_invalid_hours"] = int((~mask).sum())
     df = df[mask]
 
@@ -46,14 +72,12 @@ def clean(raw: pd.DataFrame, config: CleaningConfig) -> tuple[pd.DataFrame, dict
     df = df[mask]
 
     tokens = df["description"].str.split(" ").str.len()
-    mask = (df["description"].str.len() >= config.min_description_chars) & (
-        tokens >= config.min_description_tokens
-    )
+    mask = (df["description"].str.len() >= config.min_description_chars) & (tokens >= config.min_description_tokens)
     stats["dropped_short_description"] = int((~mask).sum())
     df = df[mask]
 
     df["client_name"] = df["client_name"].map(normalize_text)
-    df["department"] = df["department"].map(normalize_text).replace("", "Unknown")
+    df["department"] = df["department"].map(normalize_department)
     df["user_email"] = df["user_email"].map(normalize_text).str.lower()
 
     df = df.sort_values("entry_id", kind="mergesort")

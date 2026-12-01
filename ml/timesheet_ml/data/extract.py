@@ -1,10 +1,11 @@
 """Parameterized export of ``work_entries`` joined with ``clients``."""
+
 from __future__ import annotations
 
 import re
 import sqlite3
 from datetime import date, datetime, timezone
-from typing import Iterable, Optional, Sequence
+from typing import Callable, Optional, Sequence
 from urllib.parse import urlparse
 
 import pandas as pd
@@ -19,6 +20,7 @@ RAW_COLUMNS = [
     "client_name",
     "department",
 ]
+IDENTIFIER_COLUMNS = ["client_name", "client_email", "user_email"]
 
 # Clients are scoped per user, so the join also matches on user_email.
 _BASE_QUERY = """
@@ -37,6 +39,9 @@ WHERE we.hours > {p} AND we.hours <= {p}
 
 _ISO_DATE_PREFIX = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 
+# Written by ``synthetic.write_sqlite``; a database without it is treated as real data.
+SYNTHETIC_MARKER_TABLE = "ml_synthetic_marker"
+
 
 def build_query(
     placeholder: str,
@@ -48,10 +53,20 @@ def build_query(
     sql = _BASE_QUERY.format(p=placeholder)
     params: list = [min_hours, max_hours]
     if user_emails:
-        sql += " AND we.user_email IN ({})".format(", ".join([placeholder] * len(user_emails)))
-        params.extend(user_emails)
+        sql += " AND LOWER(we.user_email) IN ({})".format(", ".join([placeholder] * len(user_emails)))
+        params.extend(e.strip().lower() for e in user_emails)
     sql += " ORDER BY we.id"
     return sql, params
+
+
+def build_identifier_query(placeholder: str, user_emails: Optional[Sequence[str]] = None) -> tuple[str, list]:
+    """Every client in scope, whether or not it has entries, so the vocabulary doesn't depend on entry rows."""
+    sql = "SELECT c.name, c.email, c.user_email FROM clients c"
+    params: list = []
+    if user_emails:
+        sql += " WHERE LOWER(c.user_email) IN ({})".format(", ".join([placeholder] * len(user_emails)))
+        params.extend(e.strip().lower() for e in user_emails)
+    return sql + " ORDER BY c.id", params
 
 
 def normalize_date(value) -> Optional[str]:
@@ -74,46 +89,70 @@ def normalize_date(value) -> Optional[str]:
     match = _ISO_DATE_PREFIX.match(text)
     if not match:
         return None
+    if len(text) > 10:
+        try:
+            parsed = datetime.fromisoformat(text)
+        except ValueError:
+            parsed = None
+        # Timestamps with an offset are reduced to their UTC date, like epoch values.
+        if parsed is not None and parsed.tzinfo is not None:
+            return parsed.astimezone(timezone.utc).date().isoformat()
     try:
         return date.fromisoformat(match.group(1)).isoformat()
     except ValueError:
         return None
 
 
-def _rows_to_frame(rows: Iterable[Sequence]) -> pd.DataFrame:
-    return pd.DataFrame([tuple(r) for r in rows], columns=RAW_COLUMNS)
+def _sqlite_path(db_url: str) -> str:
+    return db_url[len("sqlite:///") :] if db_url.startswith("sqlite:///") else urlparse(db_url).path
 
 
-def extract_sqlite(path: str, user_emails: Optional[Sequence[str]] = None) -> pd.DataFrame:
-    sql, params = build_query("?", user_emails)
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+def is_synthetic_source(db_url: str) -> bool:
+    """True only for a SQLite file written by the synthetic generator."""
+    if urlparse(db_url).scheme != "sqlite":
+        return False
+    conn = sqlite3.connect(f"file:{_sqlite_path(db_url)}?mode=ro", uri=True)
     try:
-        return _rows_to_frame(conn.execute(sql, params).fetchall())
+        row = conn.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", (SYNTHETIC_MARKER_TABLE,)
+        ).fetchone()
+        return bool(row and row[0])
     finally:
         conn.close()
 
 
-def extract_postgres(dsn: str, user_emails: Optional[Sequence[str]] = None) -> pd.DataFrame:
-    try:
-        import psycopg2  # type: ignore
-    except ImportError as exc:  # pragma: no cover - optional dependency
-        raise RuntimeError("Install psycopg2-binary to extract from PostgreSQL") from exc
-    sql, params = build_query("%s", user_emails)
-    conn = psycopg2.connect(dsn)
-    try:
-        with conn.cursor() as cur:
-            cur.execute(sql, params)
-            return _rows_to_frame(cur.fetchall())
-    finally:
-        conn.close()
+def _run(db_url: str, build: Callable[[str], tuple[str, list]], columns: Sequence[str]) -> pd.DataFrame:
+    scheme = urlparse(db_url).scheme
+    if scheme == "sqlite":
+        sql, params = build("?")
+        conn = sqlite3.connect(f"file:{_sqlite_path(db_url)}?mode=ro", uri=True)
+        try:
+            rows = conn.execute(sql, params).fetchall()
+        finally:
+            conn.close()
+    elif scheme in ("postgres", "postgresql"):
+        try:
+            import psycopg2  # type: ignore
+        except ImportError as exc:  # pragma: no cover - optional dependency
+            raise RuntimeError("Install psycopg2-binary to extract from PostgreSQL") from exc
+        sql, params = build("%s")
+        conn = psycopg2.connect(db_url)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+    else:
+        raise ValueError(f"Unsupported database URL scheme: {scheme!r}")
+    return pd.DataFrame([tuple(r) for r in rows], columns=list(columns))
 
 
 def extract(db_url: str, user_emails: Optional[Sequence[str]] = None) -> pd.DataFrame:
     """Extract raw rows from ``sqlite:///path`` or ``postgresql://...``."""
-    scheme = urlparse(db_url).scheme
-    if scheme == "sqlite":
-        path = db_url[len("sqlite:///"):] if db_url.startswith("sqlite:///") else urlparse(db_url).path
-        return extract_sqlite(path, user_emails)
-    if scheme in ("postgres", "postgresql"):
-        return extract_postgres(db_url, user_emails)
-    raise ValueError(f"Unsupported database URL scheme: {scheme!r}")
+    return _run(db_url, lambda p: build_query(p, user_emails), RAW_COLUMNS)
+
+
+def extract_identifiers(db_url: str, user_emails: Optional[Sequence[str]] = None) -> pd.DataFrame:
+    """Client names/contact emails and owners in scope: the scrub vocabulary, never exported."""
+    return _run(db_url, lambda p: build_identifier_query(p, user_emails), IDENTIFIER_COLUMNS)

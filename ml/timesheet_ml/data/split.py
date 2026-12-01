@@ -4,6 +4,7 @@ Whole calendar days go to exactly one split and every validation date is
 after every training date (and test after validation), so no future
 information leaks into training.
 """
+
 from __future__ import annotations
 
 from typing import Optional

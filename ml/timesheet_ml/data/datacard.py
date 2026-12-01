@@ -1,4 +1,5 @@
 """Data card (JSON + Markdown) describing a dataset version."""
+
 from __future__ import annotations
 
 import json
@@ -76,7 +77,9 @@ def render_markdown(card: dict) -> str:
         "|---|---|---|---|---|",
     ]
     for name, s in sections.items():
-        lines.append(f"| {name} | {s['rows']} | {s['date_min']} to {s['date_max']} | {s['distinct_users']} | {s['distinct_clients']} |")
+        lines.append(
+            f"| {name} | {s['rows']} | {s['date_min']} to {s['date_max']} | {s['distinct_users']} | {s['distinct_clients']} |"
+        )
     lines += ["", "## Cleaning", "", "| step | rows |", "|---|---|"]
     lines += [f"| {k} | {v} |" for k, v in card["cleaning_stats"].items()]
     lines += ["", "## Hours distribution (target, capped)", ""]
@@ -93,6 +96,10 @@ def render_markdown(card: dict) -> str:
     lines += _table({n: s["departments"] for n, s in sections.items()}, depts)
     lines += ["", "## Files", "", "| file | rows | sha256 |", "|---|---|---|"]
     lines += [f"| {f['name']} | {f['rows']} | `{f['sha256']}` |" for f in card["files"]]
+    lines += ["", "## Privacy", ""]
+    lines += [f"- **{k}:** {v}" for k, v in card.get("privacy", {}).items()]
+    lines += ["", "## Limitations", ""]
+    lines += [f"- {item}" for item in card.get("limitations", [])]
     lines += ["", "## Columns", ""]
     lines += [f"- `{name}`: {desc}" for name, desc in card["columns"].items()]
     return "\n".join(lines) + "\n"

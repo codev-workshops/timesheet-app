@@ -16,16 +16,19 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 # Synthetic data (local dev / CI) – no real data or key needed
 .venv/bin/python -m timesheet_ml.data.build_dataset --synthetic --seed 42
 
-# Real data (SQLite file or PostgreSQL); the key is required and never written to artifacts
-export TIMESHEET_ML_PSEUDONYM_KEY=...   # keep in a secret manager; same key => same pseudonyms
-.venv/bin/python -m timesheet_ml.data.build_dataset --db-url sqlite:///path/to/timesheet.sqlite
-.venv/bin/python -m timesheet_ml.data.build_dataset --db-url postgresql://user@host:5432/timesheet
-
-# Write a synthetic SQLite DB with the backend schema (to exercise the extraction path)
+# Synthetic SQLite DB with the backend schema, exported through the real extraction path
 .venv/bin/python -m timesheet_ml.data.synthetic --out synthetic.sqlite --seed 42
+export TIMESHEET_ML_PSEUDONYM_KEY=...   # required for any --db-url; never written to artifacts
+.venv/bin/python -m timesheet_ml.data.build_dataset --db-url sqlite:///synthetic.sqlite --all-users
 ```
 
-Useful options: `--start-date/--end-date`, `--user-email` (repeatable), `--val-frac/--test-frac` or `--val-start/--test-start`, `--min-description-chars`, `--outlier-quantile`, `--formats csv,parquet`, `--version`. Run with `--help` for all.
+Database exports must name their tenant scope: `--user-email` (repeatable, one tenant per value) or `--all-users` (explicit cross-tenant opt-in; this is the only exception to the `user_email` scoping rule in AGENTS.md).
+
+### Real-data export is off
+
+Builds from a database not written by `timesheet_ml.data.synthetic` (no `ml_synthetic_marker` table, or any PostgreSQL source) fail unless `TIMESHEET_ML_ENABLE_REAL_EXPORT=1` is set. Do not set it until the COD-19 privacy review has approved data minimization, tenant partitioning, access and retention; the pseudonymization key must come from a secret manager.
+
+Useful options: `--start-date/--end-date`, `--user-email` / `--all-users`, `--person-names-file` (extra names to scrub, one per line), `--val-frac/--test-frac` or `--val-start/--test-start`, `--min-description-chars`, `--outlier-quantile`, `--formats csv,parquet`, `--version`. Run with `--help` for all.
 
 Note: the backend uses an in-memory SQLite DB by default, so real exports need a persistent DB (file-based SQLite or PostgreSQL).
 
@@ -42,14 +45,14 @@ Note: the backend uses an in-memory SQLite DB by default, so real exports need a
 
 1. **Extract**: one parameterized query (`?` / `%s` placeholders, optional user filter bound as parameters); clients joined on `id` and `user_email`.
 2. **Clean**: normalize dates (ISO strings or epoch ms written by node-sqlite3), drop invalid hours (`<= 0` or `> 24`), empty descriptions, and short ones (< 10 chars or < 2 tokens). Then dedupe on user, client, date, description (case-insensitive) and hours.
-3. **Pseudonymize**: HMAC-SHA256 `user_key` (email), `client_key` (normalized client name), `record_id`. Emails, URLs, phone numbers and client names in descriptions are replaced. The build fails if any remain.
+3. **Pseudonymize**: HMAC-SHA256 `user_key` (email), `client_key` (user email + client id, so the same company under two users never shares a key), `record_id`. In descriptions, emails, URLs, phone numbers (phone-like grouping only, so dates/times and ticket numbers are kept), client names (case-sensitive for names under 3 characters) and person names become `<EMAIL>`, `<URL>`, `<PHONE>`, `<CLIENT>`, `<PERSON>`. `department` is free text in the app, so only allowlisted categories are exported; anything else becomes `Other`. The build fails if any identifier remains, a department is outside the allowlist, or a `client_key` spans two users.
 4. **Split**: time-based on whole days (train < validation < test, no shared dates).
 5. **Label**: `hours` = actual hours capped at the train-split p99 (fit on train only), `hours_raw` = uncapped, `duration_bucket` = bucketed `hours`.
 
-Limitation: free-text scrubbing does not detect people's names written in descriptions.
+Person names are detected from the users' email local parts (`alice.smith@...` → `alice`, `smith`), a `--person-names-file` denylist, and honorifics (`Dr. Ramirez`). Other people's names (e.g. a customer's contact) are not detected, which is one reason real-data export stays off.
 
 ## Tests
 
 ```bash
-cd ml && .venv/bin/python -m pytest
+cd ml && .venv/bin/python -m pytest && .venv/bin/ruff check . && .venv/bin/ruff format --check .
 ```

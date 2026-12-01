@@ -1,21 +1,49 @@
-from timesheet_ml.data.pseudonymize import Pseudonymizer, client_name_pattern, find_pii, scrub_text
+from timesheet_ml.data.pseudonymize import Pseudonymizer, build_scrubber, person_name_tokens
 
 
 def test_pseudonyms_are_stable_keyed_and_normalized():
     a, b = Pseudonymizer("k1"), Pseudonymizer("k2")
     assert a.user("Alice@Example.com ") == a.user("alice@example.com")
     assert a.user("alice@example.com") != b.user("alice@example.com")
-    assert a.client("Acme Corp") == a.client("acme corp")
     assert "alice" not in a.user("alice@example.com")
 
 
-def test_scrub_text_removes_pii():
+def test_client_key_is_scoped_to_its_user():
     p = Pseudonymizer("k")
-    pattern = client_name_pattern(["Acme Corp", "Initech", "AB"])
-    text = "Call +1 (555) 123-4567 re ACME corp invoice, cc bob@example.com, see https://x.io/a on 2025-01-06 for AB"
-    out = scrub_text(text, pattern, p)
-    assert "<PHONE>" in out and "<EMAIL>" in out and "<URL>" in out
-    assert p.client("Acme Corp") in out
-    assert "2025-01-06" in out  # dates are not phone numbers
-    assert out.endswith("for AB")  # names shorter than 3 chars are left alone
-    assert find_pii(out, pattern) == []
+    assert p.client("A@x.com", 1) == p.client("a@x.com", 1)
+    # Same company name under two users must not produce a shared key.
+    assert p.client("a@x.com", 1) != p.client("b@x.com", 2)
+    assert p.client("a@x.com", 1) != p.client("a@x.com", 2)
+
+
+def test_scrub_text_removes_pii():
+    s = build_scrubber(["Acme Corp", "Initech", "HP"], ["alice.smith@example.com"])
+    text = (
+        "Call +1 (555) 123-4567 re ACME corp invoice, cc bob@example.com, see https://x.io/a "
+        "on 2025-01-06 10:30 with Alice and Dr. Ramirez for HP, ticket 1234567890"
+    )
+    out = s.scrub(text)
+    assert out == (
+        "Call <PHONE> re <CLIENT> invoice, cc <EMAIL>, see <URL> "
+        "on 2025-01-06 10:30 with <PERSON> and <PERSON> for <CLIENT>, ticket 1234567890"
+    )
+    assert s.find(out) == []
+
+
+def test_short_client_names_are_case_sensitive():
+    s = build_scrubber(["GE", "3M"])
+    assert s.scrub("Ship 3M order, GE review, get approval") == "Ship <CLIENT> order, <CLIENT> review, get approval"
+
+
+def test_find_reports_every_identifier_kind():
+    s = build_scrubber(["Initech"], ["carol.lee@example.com"])
+    hits = s.find("Initech: ping carol at 555-123-4567, https://x.io, Ms. Kim, a@b.co")
+    assert set(hits) == {"Initech", "carol", "555-123-4567", "https://x.io,", "Ms. Kim", "a@b.co"}
+
+
+def test_person_name_tokens():
+    tokens = person_name_tokens(["alice.smith2@example.com", "info@example.com", "j_o@example.com"], ["Grace Hopper"])
+    assert tokens == {"alice", "smith", "grace", "hopper"}
+    s = build_scrubber([], ["client.user@example.com"])
+    assert s.scrub("Met client") == "Met <PERSON>"
+    assert s.scrub(s.scrub("Met client")) == "Met <PERSON>"
