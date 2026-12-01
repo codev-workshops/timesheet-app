@@ -77,3 +77,14 @@ export interface ApiResponse<T> {
   error?: string;
   message?: string;
 }
+
+export interface PredictDurationRequest {
+  clientId: number;
+  description: string;
+  date: string;
+}
+
+export interface PredictDurationResponse {
+  predictedHours: number;
+  source: 'model' | 'historical_mean';
+}

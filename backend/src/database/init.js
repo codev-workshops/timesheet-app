@@ -10,13 +10,14 @@ function getDatabase() {
     // Reset state when creating a new database connection
     isClosing = false;
     isClosed = false;
-    // Use in-memory database as specified in requirements
-    db = new sqlite3.Database(':memory:', (err) => {
+    // In-memory by default; DATABASE_PATH points at a pre-seeded file (docker-compose `full` profile)
+    const dbPath = process.env.DATABASE_PATH || ':memory:';
+    db = new sqlite3.Database(dbPath, (err) => {
       if (err) {
         console.error('Error opening database:', err);
         throw err;
       }
-      console.log('Connected to SQLite in-memory database');
+      console.log(dbPath === ':memory:' ? 'Connected to SQLite in-memory database' : `Connected to SQLite database file: ${dbPath}`);
     });
   }
   return db;

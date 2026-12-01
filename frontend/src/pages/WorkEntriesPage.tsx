@@ -28,13 +28,15 @@ import {
   Add as AddIcon,
   Edit as EditIcon,
   Delete as DeleteIcon,
+  AutoAwesome as PredictIcon,
 } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
 import apiClient from '../api/client';
-import { type WorkEntry } from '../types/api';
+import { type PredictDurationResponse, type WorkEntry } from '../types/api';
+import { usePredictDuration } from '../hooks/usePredictDuration';
 
 const WorkEntriesPage: React.FC = () => {
   const [open, setOpen] = useState(false);
@@ -46,6 +48,8 @@ const WorkEntriesPage: React.FC = () => {
     date: new Date(),
   });
   const [error, setError] = useState('');
+  const [prediction, setPrediction] = useState<PredictDurationResponse | null>(null);
+  const [predictError, setPredictError] = useState('');
 
   const queryClient = useQueryClient();
 
@@ -96,6 +100,8 @@ const WorkEntriesPage: React.FC = () => {
     },
   });
 
+  const predictMutation = usePredictDuration();
+
   const workEntries = workEntriesData?.workEntries || [];
   const clients = clientsData?.clients || [];
 
@@ -118,6 +124,9 @@ const WorkEntriesPage: React.FC = () => {
       });
     }
     setError('');
+    setPrediction(null);
+    setPredictError('');
+    predictMutation.reset();
     setOpen(true);
   };
 
@@ -131,6 +140,33 @@ const WorkEntriesPage: React.FC = () => {
       date: new Date(),
     });
     setError('');
+    setPrediction(null);
+    setPredictError('');
+  };
+
+  const handlePredict = () => {
+    setPredictError('');
+    setPrediction(null);
+    predictMutation.mutate(
+      {
+        clientId: formData.clientId,
+        description: formData.description.trim(),
+        date: formData.date.toISOString().split('T')[0],
+      },
+      {
+        onSuccess: (result) => setPrediction(result),
+        onError: (err: unknown) => {
+          const error = err as { response?: { data?: { error?: string } } };
+          setPredictError(error.response?.data?.error || 'Failed to predict duration');
+        },
+      }
+    );
+  };
+
+  const handleApplyPrediction = () => {
+    if (prediction) {
+      setFormData({ ...formData, hours: prediction.predictedHours.toString() });
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -292,8 +328,10 @@ const WorkEntriesPage: React.FC = () => {
           <form onSubmit={handleSubmit}>
             <DialogContent>
               <FormControl fullWidth margin="dense" required>
-                <InputLabel>Client</InputLabel>
+                <InputLabel id="work-entry-client-label">Client</InputLabel>
                 <Select
+                  labelId="work-entry-client-label"
+                  label="Client"
                   value={formData.clientId}
                   onChange={(e) => setFormData({ ...formData, clientId: Number(e.target.value) })}
                   disabled={createMutation.isPending || updateMutation.isPending}
@@ -332,16 +370,54 @@ const WorkEntriesPage: React.FC = () => {
                 }}
               />
 
-              <TextField
-                margin="dense"
-                label="Description"
-                fullWidth
-                multiline
-                rows={3}
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                disabled={createMutation.isPending || updateMutation.isPending}
-              />
+              <Box display="flex" alignItems="flex-start" gap={1}>
+                <TextField
+                  margin="dense"
+                  label="Description"
+                  fullWidth
+                  multiline
+                  rows={3}
+                  value={formData.description}
+                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  disabled={createMutation.isPending || updateMutation.isPending}
+                />
+                <Button
+                  variant="outlined"
+                  startIcon={predictMutation.isPending ? <CircularProgress size={16} /> : <PredictIcon />}
+                  onClick={handlePredict}
+                  disabled={
+                    !formData.clientId ||
+                    !formData.description.trim() ||
+                    predictMutation.isPending ||
+                    createMutation.isPending ||
+                    updateMutation.isPending
+                  }
+                  sx={{ mt: 1, flexShrink: 0 }}
+                >
+                  Predict
+                </Button>
+              </Box>
+
+              {prediction && (
+                <Alert
+                  severity="info"
+                  sx={{ mt: 1 }}
+                  data-testid="predicted-hours"
+                  action={
+                    <Button color="inherit" size="small" onClick={handleApplyPrediction}>
+                      Apply
+                    </Button>
+                  }
+                >
+                  Predicted: {prediction.predictedHours} hours
+                  {prediction.source === 'historical_mean' ? ' (client average)' : ''}
+                </Alert>
+              )}
+              {predictError && (
+                <Alert severity="warning" sx={{ mt: 1 }} onClose={() => setPredictError('')}>
+                  {predictError}
+                </Alert>
+              )}
             </DialogContent>
             <DialogActions>
               <Button onClick={handleClose} disabled={createMutation.isPending || updateMutation.isPending}>
