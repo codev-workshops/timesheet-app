@@ -79,6 +79,13 @@ async function initializeDatabase() {
         )
       `);
 
+      // Normalize legacy dates stored as epoch milliseconds to 'YYYY-MM-DD'
+      database.run(`
+        UPDATE work_entries
+        SET date = date(date / 1000, 'unixepoch')
+        WHERE typeof(date) IN ('integer', 'real')
+      `);
+
       // Create indexes for better performance
       database.run(`CREATE INDEX IF NOT EXISTS idx_clients_user_email ON clients (user_email)`);
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_client_id ON work_entries (client_id)`);
