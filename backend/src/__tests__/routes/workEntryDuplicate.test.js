@@ -139,15 +139,16 @@ describe('POST /api/work-entries/:id/duplicate', () => {
     expect(response.body).toEqual({ error: 'Work entry not found' });
   });
 
-  test('returns 403 when the entry belongs to a different user', async () => {
+  test('returns 404 when the entry belongs to a different user', async () => {
     const { entry: bobsEntry } = await createWorkEntry(bob, { description: 'Bob work' });
 
     const response = await request(app)
       .post(`/api/work-entries/${bobsEntry.id}/duplicate`)
       .set('x-user-email', alice);
 
-    expect(response.status).toBe(403);
-    expect(response.body.error).toBeTruthy();
+    // Same response as a nonexistent id so callers cannot enumerate entries
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: 'Work entry not found' });
 
     // No copy was created
     const rows = await all('SELECT id, user_email FROM work_entries');

@@ -170,11 +170,11 @@ router.post('/:id/duplicate', (req, res, next) => {
   const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const today = value.date || localToday;
 
-  // Look up by id only (not scoped by user) so a missing entry returns 404
-  // while an entry owned by another user returns 403
+  // Scope the lookup by user so another user's entry returns the same
+  // 404 as a missing one, preventing ID enumeration
   db.get(
-    'SELECT id, client_id, user_email, hours, description FROM work_entries WHERE id = ?',
-    [workEntryId],
+    'SELECT id, client_id, hours, description FROM work_entries WHERE id = ? AND user_email = ?',
+    [workEntryId, req.userEmail],
     (err, row) => {
       if (err) {
         console.error('Database error:', err);
@@ -183,10 +183,6 @@ router.post('/:id/duplicate', (req, res, next) => {
 
       if (!row) {
         return res.status(404).json({ error: 'Work entry not found' });
-      }
-
-      if (row.user_email !== req.userEmail) {
-        return res.status(403).json({ error: 'You do not have permission to duplicate this work entry' });
       }
 
       // A duplicate is a new assignment to the client, so mirror the archived-client
