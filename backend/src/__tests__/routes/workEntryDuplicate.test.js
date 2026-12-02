@@ -120,4 +120,25 @@ describe('POST /api/work-entries/:id/duplicate', () => {
     const rows = await all('SELECT id, user_email FROM work_entries');
     expect(rows).toEqual([{ id: bobsEntry.id, user_email: bob }]);
   });
+
+  test('returns 400 when the entry\'s client is archived', async () => {
+    const { clientId, entry: original } = await createWorkEntry(alice);
+
+    // Archiving a client keeps historical rows but must not accept new assignments
+    await request(app)
+      .delete(`/api/clients/${clientId}`)
+      .set('x-user-email', alice)
+      .expect(200);
+
+    const response = await request(app)
+      .post(`/api/work-entries/${original.id}/duplicate`)
+      .set('x-user-email', alice);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: 'Client is archived' });
+
+    // No copy was created; the original entry remains
+    const rows = await all('SELECT id, user_email FROM work_entries');
+    expect(rows).toEqual([{ id: original.id, user_email: alice }]);
+  });
 });
