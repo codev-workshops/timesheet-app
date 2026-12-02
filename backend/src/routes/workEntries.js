@@ -2,7 +2,7 @@ const express = require('express');
 const { getDatabase } = require('../database/init');
 const { workEntryDateColumn } = require('../database/workEntryDate');
 const { authenticateUser } = require('../middleware/auth');
-const { workEntrySchema, updateWorkEntrySchema } = require('../validation/schemas');
+const { workEntrySchema, updateWorkEntrySchema, duplicateWorkEntrySchema } = require('../validation/schemas');
 
 const router = express.Router();
 
@@ -152,8 +152,13 @@ router.post('/', (req, res, next) => {
   }
 });
 
-// Duplicate a work entry onto today's date
-router.post('/:id/duplicate', (req, res) => {
+// Duplicate a work entry onto today's date (or an explicitly provided local date)
+router.post('/:id/duplicate', (req, res, next) => {
+  const { error, value } = duplicateWorkEntrySchema.validate(req.body || {});
+  if (error) {
+    return next(error);
+  }
+
   const workEntryId = parseInt(req.params.id);
 
   if (isNaN(workEntryId)) {
@@ -161,7 +166,9 @@ router.post('/:id/duplicate', (req, res) => {
   }
 
   const db = getDatabase();
-  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const today = value.date || localToday;
 
   // Look up by id only (not scoped by user) so a missing entry returns 404
   // while an entry owned by another user returns 403

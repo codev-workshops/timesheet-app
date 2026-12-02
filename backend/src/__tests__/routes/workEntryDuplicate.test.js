@@ -22,6 +22,12 @@ function all(sql, params = []) {
   });
 }
 
+// Local calendar date (YYYY-MM-DD), matching the route's default for "today"
+function localToday() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
 // Same date normalization the routes apply when reading work entries
 const normalizedDate = `
   CASE
@@ -70,7 +76,7 @@ describe('POST /api/work-entries/:id/duplicate', () => {
     // 201 because a new resource is created, matching POST /api/work-entries
     expect(response.status).toBe(201);
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localToday();
     const copy = response.body.workEntry;
     expect(copy.id).toBeTruthy();
     expect(copy.id).not.toBe(original.id);
@@ -95,6 +101,33 @@ describe('POST /api/work-entries/:id/duplicate', () => {
       description: 'Original work',
       date: today
     });
+  });
+
+  test('uses the provided date instead of today', async () => {
+    const { entry: original } = await createWorkEntry(alice);
+
+    const response = await request(app)
+      .post(`/api/work-entries/${original.id}/duplicate`)
+      .set('x-user-email', alice)
+      .send({ date: '2024-03-20' });
+
+    expect(response.status).toBe(201);
+    expect(response.body.workEntry).toMatchObject({
+      date: '2024-03-20',
+      hours: original.hours,
+      description: original.description
+    });
+  });
+
+  test('returns 400 for an invalid date', async () => {
+    const { entry: original } = await createWorkEntry(alice);
+
+    const response = await request(app)
+      .post(`/api/work-entries/${original.id}/duplicate`)
+      .set('x-user-email', alice)
+      .send({ date: 'not-a-date' });
+
+    expect(response.status).toBe(400);
   });
 
   test('returns 404 when the entry does not exist', async () => {
