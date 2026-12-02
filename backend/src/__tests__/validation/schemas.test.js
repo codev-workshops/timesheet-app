@@ -98,6 +98,14 @@ describe('Validation Schemas', () => {
       expect(error).toBeUndefined();
     });
 
+    test('should keep date as the submitted YYYY-MM-DD string', () => {
+      const { value } = workEntrySchema.validate({ clientId: 1, hours: 1, date: '2024-01-15' });
+      expect(value.date).toBe('2024-01-15');
+
+      const { value: updateValue } = updateWorkEntrySchema.validate({ date: '2024-01-15' });
+      expect(updateValue.date).toBe('2024-01-15');
+    });
+
     test('should allow empty description', () => {
       const entry = {
         clientId: 1,
