@@ -298,4 +298,78 @@ router.delete('/:id', (req, res) => {
   );
 });
 
+// Duplicate work entry with today's date
+router.post('/:id/duplicate', (req, res) => {
+  const workEntryId = parseInt(req.params.id);
+
+  if (isNaN(workEntryId)) {
+    return res.status(400).json({ error: 'Invalid work entry ID' });
+  }
+
+  const db = getDatabase();
+
+  db.get(
+    'SELECT id, client_id, hours, description, date FROM work_entries WHERE id = ? AND user_email = ?',
+    [workEntryId, req.userEmail],
+    (err, row) => {
+      if (err) {
+        console.error('Database error:', err);
+        return res.status(500).json({ error: 'Internal server error' });
+      }
+
+      if (!row) {
+        return db.get(
+          'SELECT id FROM work_entries WHERE id = ?',
+          [workEntryId],
+          (lookupErr, existingRow) => {
+            if (lookupErr) {
+              console.error('Database error:', lookupErr);
+              return res.status(500).json({ error: 'Internal server error' });
+            }
+
+            if (existingRow) {
+              return res.status(403).json({ error: 'Forbidden' });
+            }
+
+            return res.status(404).json({ error: 'Work entry not found' });
+          }
+        );
+      }
+
+      const today = new Date().toISOString().split('T')[0];
+
+      db.run(
+        'INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES (?, ?, ?, ?, ?)',
+        [row.client_id, req.userEmail, row.hours, row.description || null, today],
+        function(insertErr) {
+          if (insertErr) {
+            console.error('Database error:', insertErr);
+            return res.status(500).json({ error: 'Failed to duplicate work entry' });
+          }
+
+          db.get(
+            `SELECT we.id, we.client_id, we.hours, we.description, we.date,
+                    we.created_at, we.updated_at, c.name as client_name
+             FROM work_entries we
+             JOIN clients c ON we.client_id = c.id
+             WHERE we.id = ? AND we.user_email = ?`,
+            [this.lastID, req.userEmail],
+            (fetchErr, createdRow) => {
+              if (fetchErr) {
+                console.error('Database error:', fetchErr);
+                return res.status(500).json({ error: 'Work entry duplicated but failed to retrieve' });
+              }
+
+              res.status(201).json({
+                message: 'Work entry duplicated successfully',
+                workEntry: createdRow
+              });
+            }
+          );
+        }
+      );
+    }
+  );
+});
+
 module.exports = router;
