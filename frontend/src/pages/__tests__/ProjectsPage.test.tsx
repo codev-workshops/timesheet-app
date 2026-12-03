@@ -119,7 +119,10 @@ describe('ProjectsPage', () => {
     submitForm();
     expect(await within(dialog()).findByText('Please enter a valid start date')).toBeInTheDocument();
 
+    setDate('2024-06-15');
+    expect(field(/start date/i)).toHaveValue('2024-06-15');
     setDate('');
+    expect(field(/start date/i)).toHaveValue('');
     submitForm();
     expect(await within(dialog()).findByText('Please enter a valid start date')).toBeInTheDocument();
     expect(api.createProject).not.toHaveBeenCalled();
