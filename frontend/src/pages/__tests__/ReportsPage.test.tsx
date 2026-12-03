@@ -74,6 +74,8 @@ describe('ReportsPage', () => {
     expect(await screen.findByText('Select a client to view their time report.')).toBeInTheDocument();
     expect(api.getClients).toHaveBeenCalledWith(true);
     expect(api.getClientReport).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Export as CSV' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Export as PDF' })).toBeDisabled();
 
     await user.click(screen.getByRole('combobox'));
     expect(screen.getByRole('option', { name: 'Old Co (Archived)' })).toBeInTheDocument();
