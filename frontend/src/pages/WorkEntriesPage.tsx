@@ -151,7 +151,7 @@ const WorkEntriesPage: React.FC = () => {
       return;
     }
 
-    const hours = parseFloat(formData.hours);
+    const hours = Number.parseFloat(formData.hours);
     if (!hours || hours <= 0 || hours > 24) {
       setError('Hours must be between 0 and 24');
       return;
