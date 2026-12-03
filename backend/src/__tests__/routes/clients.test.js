@@ -419,6 +419,96 @@ describe('Client Routes', () => {
     });
   });
 
+  describe.each([
+    {
+      name: 'DELETE /api/clients/:id',
+      send: (id) => request(app).delete(`/api/clients/${id}`),
+      updateFragment: 'archived_at = CURRENT_TIMESTAMP',
+      guardFragment: 'archived_at IS NULL',
+      failure: 'Failed to archive client',
+      retrieveFailure: 'Client archived but failed to retrieve',
+      message: 'Client archived successfully'
+    },
+    {
+      name: 'POST /api/clients/:id/restore',
+      send: (id) => request(app).post(`/api/clients/${id}/restore`),
+      updateFragment: 'archived_at = NULL',
+      guardFragment: 'archived_at IS NOT NULL',
+      failure: 'Failed to restore client',
+      retrieveFailure: 'Client restored but failed to retrieve',
+      message: 'Client restored successfully'
+    }
+  ])('$name archive-state transitions', ({ send, updateFragment, guardFragment, failure, retrieveFailure, message }) => {
+    test('returns 400 without querying for a non-numeric ID', async () => {
+      const response = await send('abc');
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: 'Invalid client ID' });
+      expect(mockDb.get).not.toHaveBeenCalled();
+    });
+
+    test('returns 500 when the existence check fails', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => callback(new Error('db down')));
+
+      const response = await send(1);
+
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({ error: 'Internal server error' });
+      expect(mockDb.run).not.toHaveBeenCalled();
+    });
+
+    test('returns 404 when the client does not exist', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => callback(null, undefined));
+
+      const response = await send(999);
+
+      expect(response.status).toBe(404);
+      expect(response.body).toEqual({ error: 'Client not found' });
+      expect(mockDb.run).not.toHaveBeenCalled();
+    });
+
+    test('returns 500 when the update fails', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => callback(null, { id: 1 }));
+      mockDb.run.mockImplementation((query, params, callback) => callback(new Error('update failed')));
+
+      const response = await send(1);
+
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({ error: failure });
+    });
+
+    test('returns 500 when re-fetching the client fails', async () => {
+      mockDb.get
+        .mockImplementationOnce((query, params, callback) => callback(null, { id: 1 }))
+        .mockImplementationOnce((query, params, callback) => callback(new Error('fetch failed')));
+      mockDb.run.mockImplementation((query, params, callback) => callback(null));
+
+      const response = await send(1);
+
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({ error: retrieveFailure });
+    });
+
+    test('runs a parameterized, guarded UPDATE and returns the re-fetched client', async () => {
+      const client = { id: 7, name: 'Client A' };
+      mockDb.get
+        .mockImplementationOnce((query, params, callback) => callback(null, { id: 7 }))
+        .mockImplementationOnce((query, params, callback) => callback(null, client));
+      mockDb.run.mockImplementation((query, params, callback) => callback(null));
+
+      const response = await send('7');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ message, client });
+      const [updateQuery, updateParams] = mockDb.run.mock.calls[0];
+      expect(updateQuery).toContain(updateFragment);
+      expect(updateQuery).toContain(`WHERE id = ? AND ${guardFragment}`);
+      expect(updateParams).toEqual([7]);
+      expect(mockDb.get.mock.calls[0][1]).toEqual([7]);
+      expect(mockDb.get.mock.calls[1][1]).toEqual([7]);
+    });
+  });
+
   describe('POST /api/clients - Error Handling', () => {
     test('should handle error retrieving client after creation', async () => {
       mockDb.run.mockImplementation(function(query, params, callback) {

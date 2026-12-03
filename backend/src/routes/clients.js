@@ -30,9 +30,9 @@ router.get('/', (req, res) => {
 
 // Get specific client, including archived clients for historical data and restoration
 router.get('/:id', (req, res) => {
-  const clientId = parseInt(req.params.id);
+  const clientId = Number.parseInt(req.params.id);
 
-  if (isNaN(clientId)) {
+  if (Number.isNaN(clientId)) {
     return res.status(400).json({ error: 'Invalid client ID' });
   }
 
@@ -102,9 +102,9 @@ router.post('/', (req, res, next) => {
 // Update client
 router.put('/:id', (req, res, next) => {
   try {
-    const clientId = parseInt(req.params.id);
+    const clientId = Number.parseInt(req.params.id);
 
-    if (isNaN(clientId)) {
+    if (Number.isNaN(clientId)) {
       return res.status(400).json({ error: 'Invalid client ID' });
     }
 
@@ -209,17 +209,16 @@ router.delete('/', (req, res) => {
   );
 });
 
-// Archive client without deleting historical work entries or projects
-router.delete('/:id', (req, res) => {
-  const clientId = parseInt(req.params.id);
+// Archive or restore a client: shared ID parsing, existence check, UPDATE, re-fetch and error handling
+function setClientArchivedState(req, res, { updateQuery, action, pastTense }) {
+  const clientId = Number.parseInt(req.params.id);
 
-  if (isNaN(clientId)) {
+  if (Number.isNaN(clientId)) {
     return res.status(400).json({ error: 'Invalid client ID' });
   }
 
   const db = getDatabase();
 
-  // Check if client exists
   db.get(
     'SELECT id FROM clients WHERE id = ?',
     [clientId],
@@ -233,87 +232,48 @@ router.delete('/:id', (req, res) => {
         return res.status(404).json({ error: 'Client not found' });
       }
 
-      db.run(
-        'UPDATE clients SET archived_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND archived_at IS NULL',
-        [clientId],
-        function(err) {
-          if (err) {
-            console.error('Database error:', err);
-            return res.status(500).json({ error: 'Failed to archive client' });
-          }
-
-          db.get(
-            `${CLIENT_SELECT} WHERE id = ?`,
-            [clientId],
-            (err, client) => {
-              if (err) {
-                console.error('Database error:', err);
-                return res.status(500).json({ error: 'Client archived but failed to retrieve' });
-              }
-
-              res.json({
-                message: 'Client archived successfully',
-                client
-              });
-            }
-          );
+      db.run(updateQuery, [clientId], function(err) {
+        if (err) {
+          console.error('Database error:', err);
+          return res.status(500).json({ error: `Failed to ${action} client` });
         }
-      );
+
+        db.get(
+          `${CLIENT_SELECT} WHERE id = ?`,
+          [clientId],
+          (err, client) => {
+            if (err) {
+              console.error('Database error:', err);
+              return res.status(500).json({ error: `Client ${pastTense} but failed to retrieve` });
+            }
+
+            res.json({
+              message: `Client ${pastTense} successfully`,
+              client
+            });
+          }
+        );
+      });
     }
   );
+}
+
+// Archive client without deleting historical work entries or projects
+router.delete('/:id', (req, res) => {
+  setClientArchivedState(req, res, {
+    updateQuery: 'UPDATE clients SET archived_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND archived_at IS NULL',
+    action: 'archive',
+    pastTense: 'archived'
+  });
 });
 
 // Restore archived client
 router.post('/:id/restore', (req, res) => {
-  const clientId = parseInt(req.params.id);
-
-  if (isNaN(clientId)) {
-    return res.status(400).json({ error: 'Invalid client ID' });
-  }
-
-  const db = getDatabase();
-
-  db.get(
-    'SELECT id FROM clients WHERE id = ?',
-    [clientId],
-    (err, row) => {
-      if (err) {
-        console.error('Database error:', err);
-        return res.status(500).json({ error: 'Internal server error' });
-      }
-
-      if (!row) {
-        return res.status(404).json({ error: 'Client not found' });
-      }
-
-      db.run(
-        'UPDATE clients SET archived_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND archived_at IS NOT NULL',
-        [clientId],
-        function(err) {
-          if (err) {
-            console.error('Database error:', err);
-            return res.status(500).json({ error: 'Failed to restore client' });
-          }
-
-          db.get(
-            `${CLIENT_SELECT} WHERE id = ?`,
-            [clientId],
-            (err, client) => {
-              if (err) {
-                console.error('Database error:', err);
-                return res.status(500).json({ error: 'Client restored but failed to retrieve' });
-              }
-
-              res.json({
-                message: 'Client restored successfully',
-                client
-              });
-            }
-          );
-        }
-      );
-    }
-  );
+  setClientArchivedState(req, res, {
+    updateQuery: 'UPDATE clients SET archived_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND archived_at IS NOT NULL',
+    action: 'restore',
+    pastTense: 'restored'
+  });
 });
 
 module.exports = router;
