@@ -68,7 +68,7 @@ const WorkEntriesPage: React.FC = () => {
     mutationFn: (entryData: { clientId: number; hours: number; description?: string; date: string }) =>
       apiClient.createWorkEntry(entryData),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['workEntries'] });
+      void queryClient.invalidateQueries({ queryKey: ['workEntries'] });
       handleClose();
     },
     onError: (err: unknown) => {
@@ -81,7 +81,7 @@ const WorkEntriesPage: React.FC = () => {
     mutationFn: ({ id, data }: { id: number; data: { clientId?: number; hours?: number; description?: string; date?: string } }) =>
       apiClient.updateWorkEntry(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['workEntries'] });
+      void queryClient.invalidateQueries({ queryKey: ['workEntries'] });
       handleClose();
     },
     onError: (err: unknown) => {
@@ -93,7 +93,7 @@ const WorkEntriesPage: React.FC = () => {
   const deleteMutation = useMutation({
     mutationFn: (id: number) => apiClient.deleteWorkEntry(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['workEntries'] });
+      void queryClient.invalidateQueries({ queryKey: ['workEntries'] });
     },
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
