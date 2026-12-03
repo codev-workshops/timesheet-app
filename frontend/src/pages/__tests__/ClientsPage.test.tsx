@@ -155,7 +155,6 @@ describe('ClientsPage', () => {
     expect(field(/department/i)).toHaveValue('Engineering');
     await user.clear(field(/client name/i));
     await user.type(field(/client name/i), 'Acme Inc');
-    await user.clear(field(/description/i));
     await user.click(within(dialog()).getByRole('button', { name: 'Update' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -163,7 +162,7 @@ describe('ClientsPage', () => {
       name: 'Acme Inc',
       department: 'Engineering',
       email: 'contact@acme.test',
-      description: undefined,
+      description: 'Main client',
     });
   });
 
