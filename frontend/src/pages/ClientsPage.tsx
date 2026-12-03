@@ -42,14 +42,14 @@ const ClientsPage: React.FC = () => {
   const { data: clientsData, isLoading } = useClients(true);
 
   const refreshClients = () => {
-    queryClient.invalidateQueries({ queryKey: CLIENTS_KEY });
+    void queryClient.invalidateQueries({ queryKey: CLIENTS_KEY });
   };
 
   const createMutation = useMutation({
     mutationFn: (clientData: { name: string; description?: string; department?: string; email?: string }) =>
       apiClient.createClient(clientData),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: CLIENTS_KEY });
+      void queryClient.invalidateQueries({ queryKey: CLIENTS_KEY });
       handleClose();
     },
     onError: (err: unknown) => {
@@ -62,7 +62,7 @@ const ClientsPage: React.FC = () => {
     mutationFn: ({ id, data }: { id: number; data: { name?: string; description?: string; department?: string; email?: string } }) =>
       apiClient.updateClient(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: CLIENTS_KEY });
+      void queryClient.invalidateQueries({ queryKey: CLIENTS_KEY });
       handleClose();
     },
     onError: (err: unknown) => {
