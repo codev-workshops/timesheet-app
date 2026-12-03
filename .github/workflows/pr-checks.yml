@@ -248,7 +248,7 @@ jobs:
           COMMENT=$(cat <<'EOF'
           ## Quality Gate Warning – Test Coverage
 
-          Unit test coverage is below the recommended **80% threshold** for `frontend/src/components/`.
+          Unit test coverage is below the recommended **80% threshold** for `frontend/src/` (pages, components, hooks, contexts and the API client).
 
           ### Coverage Failures
 
@@ -264,7 +264,7 @@ jobs:
 
           ### Recommended Fix
 
-          Add unit tests in `frontend/src/components/__tests__/` to bring coverage above 80% for branches, functions, lines, and statements. Use vitest with `@testing-library/react`. Do not modify source components or lower the thresholds in `vite.config.ts`.
+          Add unit tests in the `__tests__/` folder next to the uncovered code (for example `frontend/src/pages/__tests__/`) to bring coverage above 80% for branches, functions, lines, and statements. Use vitest with `@testing-library/react`. Do not modify source code or lower the thresholds in `vite.config.ts`.
           EOF
           )
 
