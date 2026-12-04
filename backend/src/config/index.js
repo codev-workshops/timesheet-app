@@ -4,7 +4,13 @@ const Joi = require('joi');
 const BACKEND_ROOT = path.resolve(__dirname, '../..');
 
 // Values already set in the process environment win over backend/.env.
-require('dotenv').config({ path: process.env.DOTENV_PATH || path.join(BACKEND_ROOT, '.env') });
+// A missing .env is fine; one that exists but cannot be read is not.
+const dotenvResult = require('dotenv').config({
+  path: process.env.DOTENV_PATH || path.join(BACKEND_ROOT, '.env'),
+});
+if (dotenvResult.error && dotenvResult.error.code !== 'ENOENT') {
+  throw new Error(`Cannot read .env file: ${dotenvResult.error.message}`);
+}
 
 const LOG_LEVELS = ['silent', 'error', 'warn', 'info', 'debug'];
 

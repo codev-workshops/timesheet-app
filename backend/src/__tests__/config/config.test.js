@@ -50,3 +50,20 @@ describe('loadConfig', () => {
     expect(Object.isFrozen(config.database)).toBe(true);
   });
 });
+
+describe('.env loading', () => {
+  afterEach(() => {
+    jest.resetModules();
+    jest.dontMock('dotenv');
+  });
+
+  test('ignores a missing .env file', () => {
+    jest.doMock('dotenv', () => ({ config: () => ({ error: Object.assign(new Error('nope'), { code: 'ENOENT' }) }) }));
+    expect(() => require('../../config')).not.toThrow();
+  });
+
+  test('fails when .env exists but cannot be read', () => {
+    jest.doMock('dotenv', () => ({ config: () => ({ error: Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }) }) }));
+    expect(() => require('../../config')).toThrow(/Cannot read .env file: EACCES/);
+  });
+});
