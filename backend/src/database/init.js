@@ -3,7 +3,11 @@ const config = require('../config');
 
 // DB_URL is a SQLite filename, ':memory:', or either prefixed with 'sqlite:'.
 function resolveSqliteFilename(url) {
-  return url.replace(/^sqlite:(\/\/)?/, '') || ':memory:';
+  const filename = url.replace(/^sqlite:(\/\/)?/, '');
+  if (!filename) {
+    throw new Error(`DB_URL "${url}" has no database filename; use ':memory:' or a file path`);
+  }
+  return filename;
 }
 
 let db = null;
@@ -126,6 +130,7 @@ function closeDatabase() {
 }
 
 module.exports = {
+  resolveSqliteFilename,
   getDatabase,
   initializeDatabase,
   closeDatabase

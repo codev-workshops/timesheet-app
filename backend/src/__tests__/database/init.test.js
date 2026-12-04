@@ -185,3 +185,19 @@ describe('Database Initialization', () => {
     });
   });
 });
+
+describe('resolveSqliteFilename', () => {
+  const { resolveSqliteFilename } = jest.requireActual('../../database/init');
+
+  test('accepts plain and sqlite:-prefixed filenames', () => {
+    expect(resolveSqliteFilename(':memory:')).toBe(':memory:');
+    expect(resolveSqliteFilename('sqlite::memory:')).toBe(':memory:');
+    expect(resolveSqliteFilename('sqlite:./data/app.db')).toBe('./data/app.db');
+    expect(resolveSqliteFilename('sqlite:///var/lib/app.db')).toBe('/var/lib/app.db');
+    expect(resolveSqliteFilename('/tmp/app.db')).toBe('/tmp/app.db');
+  });
+
+  test.each(['sqlite:', 'sqlite://'])('rejects %s without a filename', (url) => {
+    expect(() => resolveSqliteFilename(url)).toThrow(/has no database filename/);
+  });
+});
