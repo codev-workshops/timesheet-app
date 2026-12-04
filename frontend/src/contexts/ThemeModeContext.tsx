@@ -34,11 +34,12 @@ export const ThemeModeProvider: React.FC<ThemeModeProviderProps> = ({ children }
       createTheme({
         palette: {
           mode,
+          // Dark mode uses lighter tints so primary/secondary text keeps >= 4.5:1 contrast.
           primary: {
-            main: '#1976d2',
+            main: mode === 'dark' ? '#90caf9' : '#1976d2',
           },
           secondary: {
-            main: '#dc004e',
+            main: mode === 'dark' ? '#f48fb1' : '#dc004e',
           },
         },
       }),
