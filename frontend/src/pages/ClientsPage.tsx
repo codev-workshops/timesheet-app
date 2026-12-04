@@ -147,13 +147,13 @@ const ClientsPage: React.FC = () => {
   };
 
   const handleDelete = (client: Client) => {
-    if (window.confirm(`Are you sure you want to delete "${client.name}"?`)) {
+    if (window.confirm(`Are you sure you want to delete "${client.name}"? All work entries logged for this client will also be deleted. This action cannot be undone.`)) {
       deleteMutation.mutate(client.id);
     }
   };
 
   const handleDeleteAll = () => {
-    if (window.confirm('Are you sure you want to delete ALL clients? This action cannot be undone.')) {
+    if (window.confirm('Are you sure you want to delete ALL clients and all of their work entries? This action cannot be undone.')) {
       deleteAllMutation.mutate();
     }
   };
