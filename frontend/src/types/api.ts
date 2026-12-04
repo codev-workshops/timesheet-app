@@ -77,3 +77,11 @@ export interface ApiResponse<T> {
   error?: string;
   message?: string;
 }
+
+export interface FeatureFlags {
+  darkMode: boolean;
+}
+
+export interface FeatureFlagsResponse {
+  features: Partial<FeatureFlags>;
+}

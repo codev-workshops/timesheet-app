@@ -56,7 +56,7 @@ RUN mkdir -p /app/data && chown -R nodejs:nodejs /app/data
 # Set environment variables
 ENV NODE_ENV=production
 ENV PORT=3001
-ENV DATABASE_PATH=/app/data/timesheet.db
+ENV DB_URL=/app/data/timesheet.db
 
 # Switch to non-root user
 USER nodejs

@@ -1,6 +1,8 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const fs = require('fs');
+const { config, MEMORY_DB } = require('../config');
+const { logger } = require('../utils/logger');
 
 let db = null;
 let isClosing = false;
@@ -11,24 +13,18 @@ function getDatabase() {
     // Reset state when creating a new database connection
     isClosing = false;
     isClosed = false;
-    // Use file-based database in production, in-memory for development/testing
-    const dbPath = process.env.DATABASE_PATH || ':memory:';
-    
-    // Ensure the directory exists for file-based database
-    if (dbPath !== ':memory:') {
-      const dbDir = path.dirname(dbPath);
-      if (!fs.existsSync(dbDir)) {
-        fs.mkdirSync(dbDir, { recursive: true });
-      }
+    const dbUrl = config.db.url;
+    if (dbUrl !== MEMORY_DB) {
+      fs.mkdirSync(path.dirname(dbUrl), { recursive: true });
     }
-    
-    db = new sqlite3.Database(dbPath, (err) => {
+
+    db = new sqlite3.Database(dbUrl, (err) => {
       if (err) {
-        console.error('Error opening database:', err);
+        logger.error('Error opening database:', err);
         throw err;
       }
-      const dbType = dbPath === ':memory:' ? 'in-memory' : `file: ${dbPath}`;
-      console.log(`Connected to SQLite database (${dbType})`);
+      const dbType = dbUrl === MEMORY_DB ? 'in-memory' : `file: ${dbUrl}`;
+      logger.info(`Connected to SQLite database (${dbType})`);
     });
   }
   return db;
@@ -85,7 +81,7 @@ async function initializeDatabase() {
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_user_email ON work_entries (user_email)`);
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_date ON work_entries (date)`);
 
-      console.log('Database tables created successfully');
+      logger.info('Database tables created successfully');
       resolve();
     });
   });
@@ -122,9 +118,9 @@ function closeDatabase() {
       isClosing = false;
       db = null;
       if (err) {
-        console.error('Error closing database:', err);
+        logger.error('Error closing database:', err);
       } else {
-        console.log('Database connection closed');
+        logger.info('Database connection closed');
       }
       resolve();
     });
