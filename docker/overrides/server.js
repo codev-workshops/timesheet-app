@@ -9,12 +9,16 @@ const authRoutes = require('./routes/auth');
 const clientRoutes = require('./routes/clients');
 const workEntryRoutes = require('./routes/workEntries');
 const reportRoutes = require('./routes/reports');
+const configRoutes = require('./routes/config');
 
 const { initializeDatabase } = require('./database/init');
 const { errorHandler } = require('./middleware/errorHandler');
+const { config } = require('./config');
+const { logger } = require('./utils/logger');
+const { getFeatureFlags } = require('./config/featureFlags');
 
 const app = express();
-const PORT = process.env.PORT || 3001;
+const PORT = config.port;
 
 // Security middleware with CSP configured for React SPA
 // Note: HSTS and upgrade-insecure-requests disabled since we serve HTTP without SSL
@@ -37,22 +41,24 @@ app.use(helmet({
 
 // CORS configuration - in production, same origin so allow all
 app.use(cors({
-  origin: process.env.NODE_ENV === 'production' ? true : (process.env.FRONTEND_URL || 'http://localhost:5173'),
+  origin: config.isProduction ? true : config.frontendUrl,
   credentials: true
 }));
 
 // Rate limiting
 const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100 // limit each IP to 100 requests per windowMs
+  windowMs: config.rateLimit.windowMs,
+  max: config.rateLimit.max
 });
 app.use(limiter);
 
 // Logging
-app.use(morgan('combined'));
+if (logger.isEnabled('info')) {
+  app.use(morgan('combined'));
+}
 
 // Body parsing
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: config.bodyLimit }));
 app.use(express.urlencoded({ extended: true }));
 
 // Health check
@@ -65,12 +71,13 @@ app.use('/api/auth', authRoutes);
 app.use('/api/clients', clientRoutes);
 app.use('/api/work-entries', workEntryRoutes);
 app.use('/api/reports', reportRoutes);
+app.use('/api/config', configRoutes);
 
 // Error handling for API routes
 app.use('/api', errorHandler);
 
 // Serve static files in production
-if (process.env.NODE_ENV === 'production') {
+if (config.isProduction) {
   const publicPath = path.join(__dirname, '..', 'public');
   app.use(express.static(publicPath));
   
@@ -88,14 +95,15 @@ if (process.env.NODE_ENV === 'production') {
 // Initialize database and start server
 async function startServer() {
   try {
+    getFeatureFlags();
     await initializeDatabase();
     app.listen(PORT, '0.0.0.0', () => {
-      console.log(`Server running on port ${PORT}`);
-      console.log(`Health check: http://localhost:${PORT}/health`);
-      console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
+      logger.info(`Server running on port ${PORT}`);
+      logger.info(`Health check: http://localhost:${PORT}/health`);
+      logger.info(`Environment: ${config.env}`);
     });
   } catch (error) {
-    console.error('Failed to start server:', error);
+    logger.error('Failed to start server:', error);
     process.exit(1);
   }
 }
