@@ -194,7 +194,7 @@ Frontend will be running at `http://localhost:5173`
 All authenticated endpoints require `Authorization: Bearer <token>` header.
 
 ### Config
-- `GET /api/config/features` - Current feature flags, e.g. `{ "features": { "darkMode": false } }` (no auth required)
+- `GET /api/config/features` - Current feature flags, e.g. `{ "features": { "darkMode": false } }` (requires `x-user-email`)
 
 ## Feature Flags
 

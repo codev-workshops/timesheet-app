@@ -58,11 +58,11 @@ const AppContent: React.FC = () => {
 const App: React.FC = () => {
   return (
     <QueryClientProvider client={queryClient}>
-      <ColorModeProvider>
-        <AuthProvider>
+      <AuthProvider>
+        <ColorModeProvider>
           <AppContent />
-        </AuthProvider>
-      </ColorModeProvider>
+        </ColorModeProvider>
+      </AuthProvider>
     </QueryClientProvider>
   );
 };

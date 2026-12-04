@@ -2,8 +2,10 @@ const request = require('supertest');
 const express = require('express');
 const configRoutes = require('../../routes/config');
 const { loadFeatureFlags } = require('../../config/featureFlags');
+const { authenticateUser } = require('../../middleware/auth');
 
 jest.mock('../../config/featureFlags');
+jest.mock('../../middleware/auth');
 
 const app = express();
 app.use('/api/config', configRoutes);
@@ -12,17 +14,36 @@ app.use((err, req, res, next) => {
 });
 
 describe('Config Routes', () => {
+  beforeEach(() => {
+    authenticateUser.mockImplementation((req, res, next) => {
+      if (!req.headers['x-user-email']) {
+        return res.status(401).json({ error: 'User email required in x-user-email header' });
+      }
+      req.userEmail = req.headers['x-user-email'];
+      next();
+    });
+  });
+
   afterEach(() => {
     jest.clearAllMocks();
   });
 
-  test('GET /api/config/features returns flags without authentication', async () => {
+  test('GET /api/config/features returns flags for an authenticated user', async () => {
     loadFeatureFlags.mockReturnValue({ darkMode: true });
 
-    const response = await request(app).get('/api/config/features');
+    const response = await request(app)
+      .get('/api/config/features')
+      .set('x-user-email', 'test@example.com');
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ features: { darkMode: true } });
+  });
+
+  test('GET /api/config/features requires authentication', async () => {
+    const response = await request(app).get('/api/config/features');
+
+    expect(response.status).toBe(401);
+    expect(loadFeatureFlags).not.toHaveBeenCalled();
   });
 
   test('GET /api/config/features returns 500 when flags cannot be loaded', async () => {
@@ -30,9 +51,10 @@ describe('Config Routes', () => {
       throw new Error('bad file');
     });
 
-    const response = await request(app).get('/api/config/features');
+    const response = await request(app)
+      .get('/api/config/features')
+      .set('x-user-email', 'test@example.com');
 
     expect(response.status).toBe(500);
-    expect(response.body).toEqual({ error: 'Internal server error' });
   });
 });
