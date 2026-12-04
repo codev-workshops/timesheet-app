@@ -46,9 +46,10 @@ describe('Config Routes', () => {
     expect(loadFeatureFlags).not.toHaveBeenCalled();
   });
 
-  test('GET /api/config/features returns 500 when flags cannot be loaded', async () => {
+  test('GET /api/config/features hides load error details', async () => {
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
     loadFeatureFlags.mockImplementation(() => {
-      throw new Error('bad file');
+      throw new Error('Feature flags file /srv/app/config/flags.json must contain a JSON object');
     });
 
     const response = await request(app)
@@ -56,5 +57,7 @@ describe('Config Routes', () => {
       .set('x-user-email', 'test@example.com');
 
     expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: 'Failed to load feature flags' });
+    consoleErrorSpy.mockRestore();
   });
 });
