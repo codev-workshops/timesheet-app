@@ -91,6 +91,18 @@ describe('Database Initialization', () => {
       expect(queries.some(q => q.includes('CREATE TABLE IF NOT EXISTS work_entries'))).toBe(true);
     });
 
+    test('should enable foreign keys before creating tables', async () => {
+      const db = getDatabase();
+      await initializeDatabase();
+
+      const queries = db.run.mock.calls.map(call => call[0]);
+      const pragmaIndex = queries.indexOf('PRAGMA foreign_keys = ON');
+      const firstCreateIndex = queries.findIndex(q => q.includes('CREATE TABLE'));
+
+      expect(pragmaIndex).toBeGreaterThanOrEqual(0);
+      expect(pragmaIndex).toBeLessThan(firstCreateIndex);
+    });
+
     test('should create indexes for performance', async () => {
       const db = getDatabase();
       await initializeDatabase();
