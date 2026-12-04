@@ -41,6 +41,7 @@ RUN addgroup -g 1001 -S nodejs && \
 # Copy backend dependencies and source
 COPY --from=backend-builder /app/backend/node_modules ./node_modules
 COPY backend/src ./src
+COPY backend/config ./config
 COPY backend/package.json ./
 
 # Copy production overrides (modified server.js and database init for file-based SQLite)
