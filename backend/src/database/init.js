@@ -1,5 +1,10 @@
 const sqlite3 = require('sqlite3').verbose();
-const path = require('path');
+const config = require('../config');
+
+// DB_URL is a SQLite filename, ':memory:', or either prefixed with 'sqlite:'.
+function resolveSqliteFilename(url) {
+  return url.replace(/^sqlite:(\/\/)?/, '') || ':memory:';
+}
 
 let db = null;
 let isClosing = false;
@@ -10,13 +15,15 @@ function getDatabase() {
     // Reset state when creating a new database connection
     isClosing = false;
     isClosed = false;
-    // Use in-memory database as specified in requirements
-    db = new sqlite3.Database(':memory:', (err) => {
+    const filename = resolveSqliteFilename(config.database.url);
+    db = new sqlite3.Database(filename, (err) => {
       if (err) {
         console.error('Error opening database:', err);
         throw err;
       }
-      console.log('Connected to SQLite in-memory database');
+      console.log(filename === ':memory:'
+        ? 'Connected to SQLite in-memory database'
+        : `Connected to SQLite database at ${filename}`);
     });
   }
   return db;

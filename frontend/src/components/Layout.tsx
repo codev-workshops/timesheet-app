@@ -14,6 +14,7 @@ import {
   Typography,
   Button,
   Avatar,
+  Tooltip,
 } from '@mui/material';
 import {
   Menu as MenuIcon,
@@ -22,9 +23,12 @@ import {
   Assignment as AssignmentIcon,
   Assessment as AssessmentIcon,
   Logout as LogoutIcon,
+  DarkMode as DarkModeIcon,
+  LightMode as LightModeIcon,
 } from '@mui/icons-material';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { useColorMode } from '../hooks/useColorMode';
 
 const drawerWidth = 240;
 
@@ -36,6 +40,8 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout } = useAuth();
+  const { mode, isToggleEnabled, toggleColorMode } = useColorMode();
+  const nextModeLabel = mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
   const handleDrawerToggle = () => {
@@ -96,6 +102,13 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
             {menuItems.find(item => item.path === location.pathname)?.text || 'Time Tracker'}
           </Typography>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            {isToggleEnabled && (
+              <Tooltip title={nextModeLabel}>
+                <IconButton color="inherit" aria-label={nextModeLabel} onClick={toggleColorMode}>
+                  {mode === 'dark' ? <LightModeIcon /> : <DarkModeIcon />}
+                </IconButton>
+              </Tooltip>
+            )}
             <Typography variant="body2">{user?.email}</Typography>
             <Avatar sx={{ width: 32, height: 32 }}>
               {user?.email?.charAt(0).toUpperCase()}

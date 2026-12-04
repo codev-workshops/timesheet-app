@@ -77,3 +77,12 @@ export interface ApiResponse<T> {
   error?: string;
   message?: string;
 }
+
+export interface FeatureFlags {
+  darkMode?: boolean;
+  [flag: string]: boolean | undefined;
+}
+
+export interface FeatureFlagsResponse {
+  features: FeatureFlags;
+}

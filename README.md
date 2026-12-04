@@ -107,13 +107,20 @@ npm install
 cp .env.example .env
 ```
 
-4. Update `.env` with your configuration:
-```bash
-PORT=3001
-NODE_ENV=development
-FRONTEND_URL=http://localhost:5173
-JWT_SECRET=your-secure-secret-key-change-this
-```
+4. Update `.env` as needed. Every variable is optional and documented in `backend/.env.example`; real environment variables override `.env`. Settings are loaded and validated by `backend/src/config/index.js` (the server refuses to start on invalid values):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `NODE_ENV` | `development` | `development`, `test` or `production` |
+| `PORT` | `3001` | API port |
+| `DB_URL` | `:memory:` | SQLite file path or `:memory:` (optional `sqlite:` prefix) |
+| `LOG_LEVEL` | `info` | `silent`, `error`, `warn`, `info`, `debug` |
+| `HTTP_LOG_FORMAT` | `combined` | morgan format for request logs |
+| `FRONTEND_URL` | `http://localhost:5173` | CORS origin |
+| `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX` | `900000` / `100` | Per-IP rate limit |
+| `JSON_BODY_LIMIT` | `10mb` | Max JSON body size |
+| `FEATURE_FLAGS_FILE` | `config/feature-flags.json` | Feature flag defaults (relative to `backend/`) |
+| `FEATURE_<NAME>` | – | Overrides a flag, e.g. `FEATURE_DARK_MODE=true` → `darkMode` |
 
 5. Start the development server:
 ```bash
@@ -139,9 +146,10 @@ npm install
 cp .env.example .env
 ```
 
-4. Update `.env`:
+4. Update `.env` if the backend is not on `http://localhost:3001`:
 ```bash
-VITE_API_URL=http://localhost:3001
+BACKEND_URL=http://localhost:3001   # target of the Vite /api proxy
+VITE_PORT=5173                      # dev server port
 ```
 
 5. Start the development server:
@@ -184,6 +192,17 @@ Frontend will be running at `http://localhost:5173`
 - `GET /api/reports/export/pdf/:clientId` - Export report as PDF
 
 All authenticated endpoints require `Authorization: Bearer <token>` header.
+
+### Config
+- `GET /api/config/features` - Current feature flags, e.g. `{ "features": { "darkMode": false } }` (no auth required)
+
+## Feature Flags
+
+Flags are booleans. Defaults live in `backend/config/feature-flags.json`; an environment variable `FEATURE_<NAME>=true|false` overrides a flag (`FEATURE_DARK_MODE` → `darkMode`). The backend reads them per request in `backend/src/config/featureFlags.js` (`loadFeatureFlags`, `isEnabled`), so file edits apply without a restart; env changes need one. The frontend reads them through the `useFeatureFlags` hook.
+
+| Flag | Default | Effect |
+|---|---|---|
+| `darkMode` | `false` | Shows the light/dark toggle in the app bar; when off the toggle is hidden and the app stays light |
 
 ## Security Features
 
