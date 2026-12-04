@@ -1,5 +1,14 @@
 const sqlite3 = require('sqlite3').verbose();
-const path = require('path');
+const config = require('../config');
+
+// DB_URL is a SQLite filename, ':memory:', or either prefixed with 'sqlite:'.
+function resolveSqliteFilename(url) {
+  const filename = url.replace(/^sqlite:(\/\/)?/, '');
+  if (!filename) {
+    throw new Error(`DB_URL "${url}" has no database filename; use ':memory:' or a file path`);
+  }
+  return filename;
+}
 
 let db = null;
 let isClosing = false;
@@ -10,13 +19,15 @@ function getDatabase() {
     // Reset state when creating a new database connection
     isClosing = false;
     isClosed = false;
-    // Use in-memory database as specified in requirements
-    db = new sqlite3.Database(':memory:', (err) => {
+    const filename = resolveSqliteFilename(config.database.url);
+    db = new sqlite3.Database(filename, (err) => {
       if (err) {
         console.error('Error opening database:', err);
         throw err;
       }
-      console.log('Connected to SQLite in-memory database');
+      console.log(filename === ':memory:'
+        ? 'Connected to SQLite in-memory database'
+        : `Connected to SQLite database at ${filename}`);
     });
   }
   return db;
@@ -27,6 +38,9 @@ async function initializeDatabase() {
   
   return new Promise((resolve, reject) => {
     database.serialize(() => {
+      // SQLite leaves foreign keys (and ON DELETE CASCADE) off unless enabled per connection
+      database.run('PRAGMA foreign_keys = ON');
+
       // Create users table
       database.run(`
         CREATE TABLE IF NOT EXISTS users (
@@ -119,6 +133,7 @@ function closeDatabase() {
 }
 
 module.exports = {
+  resolveSqliteFilename,
   getDatabase,
   initializeDatabase,
   closeDatabase

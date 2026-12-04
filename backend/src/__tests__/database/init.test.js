@@ -91,6 +91,18 @@ describe('Database Initialization', () => {
       expect(queries.some(q => q.includes('CREATE TABLE IF NOT EXISTS work_entries'))).toBe(true);
     });
 
+    test('should enable foreign keys before creating tables', async () => {
+      const db = getDatabase();
+      await initializeDatabase();
+
+      const queries = db.run.mock.calls.map(call => call[0]);
+      const pragmaIndex = queries.indexOf('PRAGMA foreign_keys = ON');
+      const firstCreateIndex = queries.findIndex(q => q.includes('CREATE TABLE'));
+
+      expect(pragmaIndex).toBeGreaterThanOrEqual(0);
+      expect(pragmaIndex).toBeLessThan(firstCreateIndex);
+    });
+
     test('should create indexes for performance', async () => {
       const db = getDatabase();
       await initializeDatabase();
@@ -183,5 +195,21 @@ describe('Database Initialization', () => {
       expect(workEntriesQuery[0]).toContain('FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE');
       expect(workEntriesQuery[0]).toContain('FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE');
     });
+  });
+});
+
+describe('resolveSqliteFilename', () => {
+  const { resolveSqliteFilename } = jest.requireActual('../../database/init');
+
+  test('accepts plain and sqlite:-prefixed filenames', () => {
+    expect(resolveSqliteFilename(':memory:')).toBe(':memory:');
+    expect(resolveSqliteFilename('sqlite::memory:')).toBe(':memory:');
+    expect(resolveSqliteFilename('sqlite:./data/app.db')).toBe('./data/app.db');
+    expect(resolveSqliteFilename('sqlite:///var/lib/app.db')).toBe('/var/lib/app.db');
+    expect(resolveSqliteFilename('/tmp/app.db')).toBe('/tmp/app.db');
+  });
+
+  test.each(['sqlite:', 'sqlite://'])('rejects %s without a filename', (url) => {
+    expect(() => resolveSqliteFilename(url)).toThrow(/has no database filename/);
   });
 });
