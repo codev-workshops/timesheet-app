@@ -24,17 +24,23 @@ app.use(cors({
   credentials: true
 }));
 
-// Rate limiting
+// Positive integer from the environment, or the fallback when unset/invalid
+function envPositiveInt(name, fallback) {
+  const parsed = Number.parseInt(process.env[name], 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+// Rate limiting (limits are overridable for load testing, see load-tests/README.md)
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100 // limit each IP to 100 requests per windowMs
+  max: envPositiveInt('RATE_LIMIT_MAX', 100) // requests per IP per windowMs
 });
 app.use(limiter);
 
 // Stricter limit on login: the endpoint auto-creates accounts (see SECURITY.md)
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  max: envPositiveInt('LOGIN_RATE_LIMIT_MAX', 20),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many login attempts, please try again later' }
