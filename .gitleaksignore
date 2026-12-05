@@ -1,0 +1,6 @@
+# Historical findings from 82cdf7c8. These files no longer hold secrets; rotate the values if they were ever real.
+82cdf7c82d539be2857ca978acf96a3c8f717108:backend/src/config/production.js:generic-api-key:14
+82cdf7c82d539be2857ca978acf96a3c8f717108:.github/workflows/deploy.yml:stripe-access-token:35
+82cdf7c82d539be2857ca978acf96a3c8f717108:.github/workflows/deploy.yml:github-pat:29
+82cdf7c82d539be2857ca978acf96a3c8f717108:.github/workflows/deploy.yml:generic-api-key:16
+82cdf7c82d539be2857ca978acf96a3c8f717108:.github/workflows/deploy.yml:slack-bot-token:23

@@ -19,7 +19,7 @@ A full-stack web application for tracking and reporting employee hourly work acr
 ## Features
 
 - ✅ User authentication (email-based with JWT tokens)
-- ✅ Add, edit, and delete clients
+- ✅ Add, edit, archive, and restore shared clients without losing historical work entries
 - ✅ Add, edit, and delete hourly work entries for each client
 - ✅ View hourly reports for each client
 - ✅ Export hourly reports to CSV or PDF
@@ -113,7 +113,12 @@ PORT=3001
 NODE_ENV=development
 FRONTEND_URL=http://localhost:5173
 JWT_SECRET=your-secure-secret-key-change-this
+JWT_EXPIRES_IN=24h
+DATABASE_URL=
+SENDGRID_API_KEY=
 ```
+
+In production, `JWT_SECRET`, `DATABASE_URL` and `SENDGRID_API_KEY` must be provided from the hosting platform's secret store; `config/production.js` throws at startup if any of them is missing.
 
 5. Start the development server:
 ```bash
@@ -165,11 +170,13 @@ Frontend will be running at `http://localhost:5173`
 - `GET /api/auth/me` - Get current user info (requires auth)
 
 ### Clients
-- `GET /api/clients` - Get all clients
+- `GET /api/clients` - Get active shared clients (`?includeArchived=true` includes archived clients)
 - `POST /api/clients` - Create new client
-- `GET /api/clients/:id` - Get specific client
+- `GET /api/clients/:id` - Get specific client, including archived clients
 - `PUT /api/clients/:id` - Update client
-- `DELETE /api/clients/:id` - Delete client
+- `DELETE /api/clients` - Archive all active clients without deleting historical data
+- `DELETE /api/clients/:id` - Archive client without deleting historical data
+- `POST /api/clients/:id/restore` - Restore archived client
 
 ### Work Entries
 - `GET /api/work-entries` - Get all work entries (optional ?clientId filter)
@@ -177,6 +184,8 @@ Frontend will be running at `http://localhost:5173`
 - `GET /api/work-entries/:id` - Get specific work entry
 - `PUT /api/work-entries/:id` - Update work entry
 - `DELETE /api/work-entries/:id` - Delete work entry
+
+The work-entry `date` is a calendar date in `YYYY-MM-DD` format, not a timestamp. The API rejects impossible dates and returns dates in the same format.
 
 ### Reports
 - `GET /api/reports/client/:clientId` - Get hourly report for client
@@ -218,6 +227,8 @@ npm run test:coverage       # Run tests with coverage report
 npm run test:watch          # Run tests in watch mode
 ```
 
+**Load tests (k6):** see [load-tests/README.md](load-tests/README.md) and the [baseline results](load-tests/BASELINE.md).
+
 ### Test Coverage
 
 The backend has comprehensive test coverage with **161 tests** across 8 test suites:
@@ -258,6 +269,15 @@ npm run preview  # Preview production build
 ## Production Deployment
 
 See `backend/DEPLOYMENT.md` for detailed production deployment instructions.
+
+### Deployment secrets
+The Deploy workflow (`.github/workflows/deploy.yml`) reads its credentials from GitHub Actions repository secrets. Set these under **Settings → Secrets and variables → Actions**:
+
+- `AWS_ACCESS_KEY_ID`
+- `AWS_SECRET_ACCESS_KEY`
+- `SLACK_BOT_TOKEN`
+- `GITHUB_PAT`
+- `STRIPE_SECRET_KEY`
 
 ### Quick Production Checklist
 - [ ] Set strong `JWT_SECRET` in environment variables

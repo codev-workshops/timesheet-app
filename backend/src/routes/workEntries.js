@@ -1,7 +1,8 @@
 const express = require('express');
 const { getDatabase } = require('../database/init');
+const { workEntryDateColumn } = require('../database/workEntryDate');
 const { authenticateUser } = require('../middleware/auth');
-const { workEntrySchema, updateWorkEntrySchema } = require('../validation/schemas');
+const { workEntrySchema, updateWorkEntrySchema, duplicateWorkEntrySchema } = require('../validation/schemas');
 
 const router = express.Router();
 
@@ -14,7 +15,7 @@ router.get('/', (req, res) => {
   const db = getDatabase();
   
   let query = `
-    SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+    SELECT we.id, we.client_id, we.hours, we.description, ${workEntryDateColumn},
            we.created_at, we.updated_at, c.name as client_name
     FROM work_entries we
     JOIN clients c ON we.client_id = c.id
@@ -24,15 +25,15 @@ router.get('/', (req, res) => {
   const params = [req.userEmail];
   
   if (clientId) {
-    const clientIdNum = parseInt(clientId);
-    if (isNaN(clientIdNum)) {
+    const clientIdNum = Number.parseInt(clientId);
+    if (Number.isNaN(clientIdNum)) {
       return res.status(400).json({ error: 'Invalid client ID' });
     }
     query += ' AND we.client_id = ?';
     params.push(clientIdNum);
   }
   
-  query += ' ORDER BY we.date DESC, we.created_at DESC';
+  query += ' ORDER BY date DESC, we.created_at DESC';
   
   db.all(query, params, (err, rows) => {
     if (err) {
@@ -46,16 +47,16 @@ router.get('/', (req, res) => {
 
 // Get specific work entry
 router.get('/:id', (req, res) => {
-  const workEntryId = parseInt(req.params.id);
+  const workEntryId = Number.parseInt(req.params.id);
   
-  if (isNaN(workEntryId)) {
+  if (Number.isNaN(workEntryId)) {
     return res.status(400).json({ error: 'Invalid work entry ID' });
   }
   
   const db = getDatabase();
   
   db.get(
-    `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+    `SELECT we.id, we.client_id, we.hours, we.description, ${workEntryDateColumn},
             we.created_at, we.updated_at, c.name as client_name
      FROM work_entries we
      JOIN clients c ON we.client_id = c.id
@@ -87,10 +88,10 @@ router.post('/', (req, res, next) => {
     const { clientId, hours, description, date } = value;
     const db = getDatabase();
 
-    // Verify client exists and belongs to user
+    // Verify the shared client exists
     db.get(
-      'SELECT id FROM clients WHERE id = ? AND user_email = ?',
-      [clientId, req.userEmail],
+      'SELECT id, archived_at FROM clients WHERE id = ?',
+      [clientId],
       (err, row) => {
         if (err) {
           console.error('Database error:', err);
@@ -98,27 +99,38 @@ router.post('/', (req, res, next) => {
         }
 
         if (!row) {
-          return res.status(400).json({ error: 'Client not found or does not belong to user' });
+          return res.status(400).json({ error: 'Client not found' });
+        }
+
+        if (row.archived_at) {
+          return res.status(400).json({ error: 'Client is archived' });
         }
 
         // Create work entry
         db.run(
-          'INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES (?, ?, ?, ?, ?)',
-          [clientId, req.userEmail, hours, description || null, date],
+          `INSERT INTO work_entries (client_id, user_email, hours, description, date)
+           SELECT ?, ?, ?, ?, ?
+           FROM clients
+           WHERE id = ? AND archived_at IS NULL`,
+          [clientId, req.userEmail, hours, description || null, date, clientId],
           function(err) {
             if (err) {
               console.error('Database error:', err);
               return res.status(500).json({ error: 'Failed to create work entry' });
             }
 
+            if (this.changes === 0) {
+              return res.status(400).json({ error: 'Client is archived' });
+            }
+
             // Return the created work entry with client name
             db.get(
-              `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+              `SELECT we.id, we.client_id, we.hours, we.description, ${workEntryDateColumn},
                       we.created_at, we.updated_at, c.name as client_name
                FROM work_entries we
                JOIN clients c ON we.client_id = c.id
-               WHERE we.id = ?`,
-              [this.lastID],
+               WHERE we.id = ? AND we.user_email = ?`,
+              [this.lastID, req.userEmail],
               (err, row) => {
                 if (err) {
                   console.error('Database error:', err);
@@ -140,12 +152,108 @@ router.post('/', (req, res, next) => {
   }
 });
 
+// Duplicate a work entry onto today's date (or an explicitly provided local date)
+router.post('/:id/duplicate', (req, res, next) => {
+  const { error, value } = duplicateWorkEntrySchema.validate(req.body || {});
+  if (error) {
+    return next(error);
+  }
+
+  const workEntryId = Number.parseInt(req.params.id);
+
+  if (Number.isNaN(workEntryId)) {
+    return res.status(400).json({ error: 'Invalid work entry ID' });
+  }
+
+  const db = getDatabase();
+  const now = new Date();
+  const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const today = value.date || localToday;
+
+  // Scope the lookup by user so another user's entry returns the same
+  // 404 as a missing one, preventing ID enumeration
+  db.get(
+    'SELECT id, client_id, hours, description FROM work_entries WHERE id = ? AND user_email = ?',
+    [workEntryId, req.userEmail],
+    (err, row) => {
+      if (err) {
+        console.error('Database error:', err);
+        return res.status(500).json({ error: 'Internal server error' });
+      }
+
+      if (!row) {
+        return res.status(404).json({ error: 'Work entry not found' });
+      }
+
+      // A duplicate is a new assignment to the client, so mirror the archived-client
+      // guard from POST /: archived clients reject new work entries.
+      db.get(
+        'SELECT id, archived_at FROM clients WHERE id = ?',
+        [row.client_id],
+        (err, clientRow) => {
+          if (err) {
+            console.error('Database error:', err);
+            return res.status(500).json({ error: 'Internal server error' });
+          }
+
+          if (!clientRow) {
+            return res.status(400).json({ error: 'Client not found' });
+          }
+
+          if (clientRow.archived_at) {
+            return res.status(400).json({ error: 'Client is archived' });
+          }
+
+          db.run(
+            `INSERT INTO work_entries (client_id, user_email, hours, description, date)
+             SELECT ?, ?, ?, ?, ?
+             FROM clients
+             WHERE id = ? AND archived_at IS NULL`,
+            [row.client_id, req.userEmail, row.hours, row.description, today, row.client_id],
+            function(err) {
+              if (err) {
+                console.error('Database error:', err);
+                return res.status(500).json({ error: 'Failed to duplicate work entry' });
+              }
+
+              if (this.changes === 0) {
+                return res.status(400).json({ error: 'Client is archived' });
+              }
+
+              // Return the duplicated work entry with client name
+              db.get(
+                `SELECT we.id, we.client_id, we.hours, we.description, ${workEntryDateColumn},
+                        we.created_at, we.updated_at, c.name as client_name
+                 FROM work_entries we
+                 JOIN clients c ON we.client_id = c.id
+                 WHERE we.id = ? AND we.user_email = ?`,
+                [this.lastID, req.userEmail],
+                (err, newRow) => {
+                  if (err) {
+                    console.error('Database error:', err);
+                    return res.status(500).json({ error: 'Work entry duplicated but failed to retrieve' });
+                  }
+
+                  res.status(201).json({
+                    message: 'Work entry duplicated successfully',
+                    workEntry: newRow
+                  });
+                }
+              );
+            }
+          );
+        }
+      );
+    }
+  );
+});
+
 // Update work entry
 router.put('/:id', (req, res, next) => {
   try {
-    const workEntryId = parseInt(req.params.id);
+    const workEntryId = Number.parseInt(req.params.id);
     
-    if (isNaN(workEntryId)) {
+    if (Number.isNaN(workEntryId)) {
       return res.status(400).json({ error: 'Invalid work entry ID' });
     }
 
@@ -158,7 +266,7 @@ router.put('/:id', (req, res, next) => {
 
     // Check if work entry exists and belongs to user
     db.get(
-      'SELECT id FROM work_entries WHERE id = ? AND user_email = ?',
+      'SELECT id, client_id FROM work_entries WHERE id = ? AND user_email = ?',
       [workEntryId, req.userEmail],
       (err, row) => {
         if (err) {
@@ -170,11 +278,11 @@ router.put('/:id', (req, res, next) => {
           return res.status(404).json({ error: 'Work entry not found' });
         }
 
-        // If clientId is being updated, verify it belongs to user
+        // If clientId is being updated, verify the shared client exists
         if (value.clientId) {
           db.get(
-            'SELECT id FROM clients WHERE id = ? AND user_email = ?',
-            [value.clientId, req.userEmail],
+            'SELECT id, archived_at FROM clients WHERE id = ?',
+            [value.clientId],
             (err, clientRow) => {
               if (err) {
                 console.error('Database error:', err);
@@ -182,7 +290,11 @@ router.put('/:id', (req, res, next) => {
               }
 
               if (!clientRow) {
-                return res.status(400).json({ error: 'Client not found or does not belong to user' });
+                return res.status(400).json({ error: 'Client not found' });
+              }
+
+              if (clientRow.archived_at && value.clientId !== row.client_id) {
+                return res.status(400).json({ error: 'Client is archived' });
               }
 
               performUpdate();
@@ -220,7 +332,13 @@ router.put('/:id', (req, res, next) => {
           updates.push('updated_at = CURRENT_TIMESTAMP');
           values.push(workEntryId, req.userEmail);
 
-          const query = `UPDATE work_entries SET ${updates.join(', ')} WHERE id = ? AND user_email = ?`;
+          let query = `UPDATE work_entries SET ${updates.join(', ')} WHERE id = ? AND user_email = ?`;
+          if (value.clientId !== undefined) {
+            query += ` AND (? = work_entries.client_id OR EXISTS (
+              SELECT 1 FROM clients WHERE clients.id = ? AND clients.archived_at IS NULL
+            ))`;
+            values.push(value.clientId, value.clientId);
+          }
 
           db.run(query, values, function(err) {
             if (err) {
@@ -228,14 +346,18 @@ router.put('/:id', (req, res, next) => {
               return res.status(500).json({ error: 'Failed to update work entry' });
             }
 
+            if (value.clientId !== undefined && this.changes === 0) {
+              return res.status(400).json({ error: 'Client is archived' });
+            }
+
             // Return updated work entry with client name
             db.get(
-              `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+              `SELECT we.id, we.client_id, we.hours, we.description, ${workEntryDateColumn},
                       we.created_at, we.updated_at, c.name as client_name
                FROM work_entries we
                JOIN clients c ON we.client_id = c.id
-               WHERE we.id = ?`,
-              [workEntryId],
+               WHERE we.id = ? AND we.user_email = ?`,
+              [workEntryId, req.userEmail],
               (err, row) => {
                 if (err) {
                   console.error('Database error:', err);
@@ -259,9 +381,9 @@ router.put('/:id', (req, res, next) => {
 
 // Delete work entry
 router.delete('/:id', (req, res) => {
-  const workEntryId = parseInt(req.params.id);
+  const workEntryId = Number.parseInt(req.params.id);
   
-  if (isNaN(workEntryId)) {
+  if (Number.isNaN(workEntryId)) {
     return res.status(400).json({ error: 'Invalid work entry ID' });
   }
   

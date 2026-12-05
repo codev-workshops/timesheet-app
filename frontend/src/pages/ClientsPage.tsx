@@ -23,11 +23,12 @@ import {
 import {
   Add as AddIcon,
   Edit as EditIcon,
-  Delete as DeleteIcon,
-  DeleteSweep as DeleteSweepIcon,
+  Archive as ArchiveIcon,
+  Unarchive as UnarchiveIcon,
 } from '@mui/icons-material';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import apiClient from '../api/client';
+import { CLIENTS_KEY, useClients } from '../hooks/useClients';
 import { type Client } from '../types/api';
 
 const ClientsPage: React.FC = () => {
@@ -38,16 +39,17 @@ const ClientsPage: React.FC = () => {
 
   const queryClient = useQueryClient();
 
-  const { data: clientsData, isLoading } = useQuery({
-    queryKey: ['clients'],
-    queryFn: () => apiClient.getClients(),
-  });
+  const { data: clientsData, isLoading } = useClients(true);
+
+  const refreshClients = () => {
+    void queryClient.invalidateQueries({ queryKey: CLIENTS_KEY });
+  };
 
   const createMutation = useMutation({
     mutationFn: (clientData: { name: string; description?: string; department?: string; email?: string }) =>
       apiClient.createClient(clientData),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      void queryClient.invalidateQueries({ queryKey: CLIENTS_KEY });
       handleClose();
     },
     onError: (err: unknown) => {
@@ -60,7 +62,7 @@ const ClientsPage: React.FC = () => {
     mutationFn: ({ id, data }: { id: number; data: { name?: string; description?: string; department?: string; email?: string } }) =>
       apiClient.updateClient(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      void queryClient.invalidateQueries({ queryKey: CLIENTS_KEY });
       handleClose();
     },
     onError: (err: unknown) => {
@@ -69,29 +71,35 @@ const ClientsPage: React.FC = () => {
     },
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: (id: number) => apiClient.deleteClient(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['clients'] });
-    },
+  const archiveMutation = useMutation({
+    mutationFn: (id: number) => apiClient.archiveClient(id),
+    onSuccess: refreshClients,
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
-      setError(error.response?.data?.error || 'Failed to delete client');
+      setError(error.response?.data?.error || 'Failed to archive client');
     },
   });
 
-  const deleteAllMutation = useMutation({
-    mutationFn: () => apiClient.deleteAllClients(),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['clients'] });
-    },
+  const archiveAllMutation = useMutation({
+    mutationFn: () => apiClient.archiveAllClients(),
+    onSuccess: refreshClients,
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
-      setError(error.response?.data?.error || 'Failed to delete all clients');
+      setError(error.response?.data?.error || 'Failed to archive all clients');
+    },
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: (id: number) => apiClient.restoreClient(id),
+    onSuccess: refreshClients,
+    onError: (err: unknown) => {
+      const error = err as { response?: { data?: { error?: string } } };
+      setError(error.response?.data?.error || 'Failed to restore client');
     },
   });
 
   const clients = clientsData?.clients || [];
+  const activeClientCount = clients.filter((client) => !client.archived_at).length;
 
   const handleOpen = (client?: Client) => {
     if (client) {
@@ -146,16 +154,20 @@ const ClientsPage: React.FC = () => {
     }
   };
 
-  const handleDelete = (client: Client) => {
-    if (window.confirm(`Are you sure you want to delete "${client.name}"?`)) {
-      deleteMutation.mutate(client.id);
+  const handleArchive = (client: Client) => {
+    if (window.confirm(`Archive "${client.name}"? Existing projects and work entries will be preserved, but the client cannot be selected for new entries or projects.`)) {
+      archiveMutation.mutate(client.id);
     }
   };
 
-  const handleDeleteAll = () => {
-    if (window.confirm('Are you sure you want to delete ALL clients? This action cannot be undone.')) {
-      deleteAllMutation.mutate();
+  const handleArchiveAll = () => {
+    if (window.confirm('Archive all active clients for every user? Existing projects and work entries will be preserved, but these clients cannot be selected for new entries or projects.')) {
+      archiveAllMutation.mutate();
     }
+  };
+
+  const handleRestore = (client: Client) => {
+    restoreMutation.mutate(client.id);
   };
 
   if (isLoading) {
@@ -168,18 +180,18 @@ const ClientsPage: React.FC = () => {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+      <Box display="flex" flexWrap="wrap" gap={2} justifyContent="space-between" alignItems="center" mb={3}>
         <Typography variant="h4">Clients</Typography>
         <Box display="flex" gap={2}>
-          {clients.length > 0 && (
+          {activeClientCount > 0 && (
             <Button
               variant="outlined"
-              color="error"
-              startIcon={<DeleteSweepIcon />}
-              onClick={handleDeleteAll}
-              disabled={deleteAllMutation.isPending}
+              color="warning"
+              startIcon={<ArchiveIcon />}
+              onClick={handleArchiveAll}
+              disabled={archiveAllMutation.isPending}
             >
-              {deleteAllMutation.isPending ? 'Clearing...' : 'Clear All'}
+              {archiveAllMutation.isPending ? 'Archiving...' : 'Archive All'}
             </Button>
           )}
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpen()}>
@@ -212,9 +224,12 @@ const ClientsPage: React.FC = () => {
                 clients.map((client: Client) => (
                   <TableRow key={client.id}>
                     <TableCell>
-                      <Typography variant="subtitle1" fontWeight="medium">
-                        {client.name}
-                      </Typography>
+                      <Box display="flex" alignItems="center" gap={1}>
+                        <Typography variant="subtitle1" fontWeight="medium">
+                          {client.name}
+                        </Typography>
+                        {client.archived_at && <Chip label="Archived" color="default" size="small" />}
+                      </Box>
                     </TableCell>
                     <TableCell>
                       {client.department ? (
@@ -256,13 +271,27 @@ const ClientsPage: React.FC = () => {
                       >
                         <EditIcon />
                       </IconButton>
-                      <IconButton
-                        onClick={() => handleDelete(client)}
-                        color="error"
-                        size="small"
-                      >
-                        <DeleteIcon />
-                      </IconButton>
+                      {client.archived_at ? (
+                        <IconButton
+                          onClick={() => handleRestore(client)}
+                          color="success"
+                          size="small"
+                          disabled={restoreMutation.isPending}
+                          aria-label={`Restore ${client.name}`}
+                        >
+                          <UnarchiveIcon />
+                        </IconButton>
+                      ) : (
+                        <IconButton
+                          onClick={() => handleArchive(client)}
+                          color="warning"
+                          size="small"
+                          disabled={archiveMutation.isPending}
+                          aria-label={`Archive ${client.name}`}
+                        >
+                          <ArchiveIcon />
+                        </IconButton>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))

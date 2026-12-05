@@ -33,13 +33,21 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
+import { format, isValid, parseISO } from 'date-fns';
 import apiClient from '../api/client';
+import { useClients } from '../hooks/useClients';
 import { type WorkEntry } from '../types/api';
 
 const WorkEntriesPage: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<WorkEntry | null>(null);
-  const [formData, setFormData] = useState({
+  const [dateEdited, setDateEdited] = useState(false);
+  const [formData, setFormData] = useState<{
+    clientId: number;
+    hours: string;
+    description: string;
+    date: Date | null;
+  }>({
     clientId: 0,
     hours: '',
     description: '',
@@ -54,16 +62,13 @@ const WorkEntriesPage: React.FC = () => {
     queryFn: () => apiClient.getWorkEntries(),
   });
 
-  const { data: clientsData, isLoading: clientsLoading } = useQuery({
-    queryKey: ['clients'],
-    queryFn: () => apiClient.getClients(),
-  });
+  const { data: clientsData, isLoading: clientsLoading } = useClients();
 
   const createMutation = useMutation({
     mutationFn: (entryData: { clientId: number; hours: number; description?: string; date: string }) =>
       apiClient.createWorkEntry(entryData),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['workEntries'] });
+      void queryClient.invalidateQueries({ queryKey: ['workEntries'] });
       handleClose();
     },
     onError: (err: unknown) => {
@@ -76,7 +81,7 @@ const WorkEntriesPage: React.FC = () => {
     mutationFn: ({ id, data }: { id: number; data: { clientId?: number; hours?: number; description?: string; date?: string } }) =>
       apiClient.updateWorkEntry(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['workEntries'] });
+      void queryClient.invalidateQueries({ queryKey: ['workEntries'] });
       handleClose();
     },
     onError: (err: unknown) => {
@@ -88,7 +93,7 @@ const WorkEntriesPage: React.FC = () => {
   const deleteMutation = useMutation({
     mutationFn: (id: number) => apiClient.deleteWorkEntry(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['workEntries'] });
+      void queryClient.invalidateQueries({ queryKey: ['workEntries'] });
     },
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
@@ -98,15 +103,19 @@ const WorkEntriesPage: React.FC = () => {
 
   const workEntries = workEntriesData?.workEntries || [];
   const clients = clientsData?.clients || [];
+  const normalizedClientNames = clients.map((client) => client.name.replace(/\s+/g, ' ').trim());
+  const hasDuplicateClientNames = new Set(normalizedClientNames).size !== clients.length;
 
   const handleOpen = (entry?: WorkEntry) => {
+    setDateEdited(false);
     if (entry) {
+      const localDate = parseISO(entry.date);
       setEditingEntry(entry);
       setFormData({
         clientId: entry.client_id,
         hours: entry.hours.toString(),
         description: entry.description || '',
-        date: new Date(entry.date),
+        date: format(localDate, 'yyyy-MM-dd') === entry.date ? localDate : null,
       });
     } else {
       setEditingEntry(null);
@@ -142,9 +151,20 @@ const WorkEntriesPage: React.FC = () => {
       return;
     }
 
-    const hours = parseFloat(formData.hours);
+    const hours = Number.parseFloat(formData.hours);
     if (!hours || hours <= 0 || hours > 24) {
       setError('Hours must be between 0 and 24');
+      return;
+    }
+
+    const entryData = {
+      clientId: formData.clientId,
+      hours,
+      description: formData.description || undefined,
+    };
+
+    if (editingEntry && !dateEdited) {
+      updateMutation.mutate({ id: editingEntry.id, data: entryData });
       return;
     }
 
@@ -153,20 +173,20 @@ const WorkEntriesPage: React.FC = () => {
       return;
     }
 
-    const entryData = {
-      clientId: formData.clientId,
-      hours,
-      description: formData.description || undefined,
-      date: formData.date.toISOString().split('T')[0],
-    };
+    if (!isValid(formData.date)) {
+      setError('Please enter a valid date');
+      return;
+    }
+
+    const date = format(formData.date, 'yyyy-MM-dd');
 
     if (editingEntry) {
       updateMutation.mutate({
         id: editingEntry.id,
-        data: entryData,
+        data: date === editingEntry.date ? entryData : { ...entryData, date },
       });
     } else {
-      createMutation.mutate(entryData);
+      createMutation.mutate({ ...entryData, date });
     }
   };
 
@@ -187,20 +207,25 @@ const WorkEntriesPage: React.FC = () => {
   return (
     <LocalizationProvider dateAdapter={AdapterDateFns}>
       <Box>
-        <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+        <Box display="flex" flexWrap="wrap" gap={2} justifyContent="space-between" alignItems="center" mb={3}>
           <Typography variant="h4">Work Entries</Typography>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpen()}>
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => handleOpen()}
+            disabled={clients.length === 0}
+          >
             Add Work Entry
           </Button>
         </Box>
 
-        {error && (
+        {error && !open && (
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>
             {error}
           </Alert>
         )}
 
-        {clients.length === 0 ? (
+        {clients.length === 0 && workEntries.length === 0 ? (
           <Paper sx={{ p: 3, textAlign: 'center' }}>
             <Typography color="text.secondary" sx={{ mb: 2 }}>
               You need to create at least one client before adding work entries.
@@ -233,7 +258,7 @@ const WorkEntriesPage: React.FC = () => {
                         </TableCell>
                         <TableCell>
                           <Typography variant="body2">
-                            {new Date(entry.date).toLocaleDateString()}
+                            {entry.date}
                           </Typography>
                         </TableCell>
                         <TableCell>
@@ -257,6 +282,7 @@ const WorkEntriesPage: React.FC = () => {
                             onClick={() => handleOpen(entry)}
                             color="primary"
                             size="small"
+                            aria-label="Edit work entry"
                           >
                             <EditIcon />
                           </IconButton>
@@ -264,6 +290,7 @@ const WorkEntriesPage: React.FC = () => {
                             onClick={() => handleDelete(entry)}
                             color="error"
                             size="small"
+                            aria-label="Delete work entry"
                           >
                             <DeleteIcon />
                           </IconButton>
@@ -291,16 +318,28 @@ const WorkEntriesPage: React.FC = () => {
           </DialogTitle>
           <form onSubmit={handleSubmit}>
             <DialogContent>
+              {error && (
+                <Alert severity="error" sx={{ mb: 1 }} onClose={() => setError('')}>
+                  {error}
+                </Alert>
+              )}
               <FormControl fullWidth margin="dense" required>
-                <InputLabel>Client</InputLabel>
+                <InputLabel id="work-entry-client-label">Client</InputLabel>
                 <Select
+                  labelId="work-entry-client-label"
+                  label="Client"
                   value={formData.clientId}
                   onChange={(e) => setFormData({ ...formData, clientId: Number(e.target.value) })}
                   disabled={createMutation.isPending || updateMutation.isPending}
                 >
-                  {clients.map((client: { id: number; name: string }) => (
+                  {editingEntry && !clients.some((client) => client.id === editingEntry.client_id) && (
+                    <MenuItem key={editingEntry.client_id} value={editingEntry.client_id}>
+                      {editingEntry.client_name || 'Archived client'} (#{editingEntry.client_id}) (Archived)
+                    </MenuItem>
+                  )}
+                  {clients.map((client) => (
                     <MenuItem key={client.id} value={client.id}>
-                      {client.name}
+                      {client.name}{hasDuplicateClientNames ? ` (#${client.id})` : ''}
                     </MenuItem>
                   ))}
                 </Select>
@@ -321,12 +360,18 @@ const WorkEntriesPage: React.FC = () => {
               <DatePicker
                 label="Date"
                 value={formData.date}
-                onChange={(date) => date && setFormData({ ...formData, date })}
+                onChange={(date) => {
+                  setFormData({ ...formData, date });
+                  setDateEdited(true);
+                }}
                 slotProps={{
                   textField: {
                     fullWidth: true,
                     margin: 'dense',
-                    required: true,
+                    required: !editingEntry || dateEdited,
+                    helperText: editingEntry && !dateEdited && !formData.date
+                      ? `Stored date: ${editingEntry.date}`
+                      : undefined,
                     disabled: createMutation.isPending || updateMutation.isPending,
                   },
                 }}

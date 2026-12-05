@@ -7,6 +7,7 @@ const rateLimit = require('express-rate-limit');
 
 const authRoutes = require('./routes/auth');
 const clientRoutes = require('./routes/clients');
+const projectRoutes = require('./routes/projects');
 const workEntryRoutes = require('./routes/workEntries');
 const reportRoutes = require('./routes/reports');
 
@@ -35,9 +36,11 @@ app.use(helmet({
   strictTransportSecurity: false,
 }));
 
-// CORS configuration - in production, same origin so allow all
+// CORS: in production the frontend is served same-origin, so no cross-origin access unless FRONTEND_URL is set
+const corsOrigin = process.env.FRONTEND_URL
+  || (process.env.NODE_ENV === 'production' ? false : 'http://localhost:5173');
 app.use(cors({
-  origin: process.env.NODE_ENV === 'production' ? true : (process.env.FRONTEND_URL || 'http://localhost:5173'),
+  origin: corsOrigin,
   credentials: true
 }));
 
@@ -47,6 +50,16 @@ const limiter = rateLimit({
   max: 100 // limit each IP to 100 requests per windowMs
 });
 app.use(limiter);
+
+// Stricter limit on login: the endpoint auto-creates accounts (see SECURITY.md)
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many login attempts, please try again later' }
+});
+app.use('/api/auth/login', loginLimiter);
 
 // Logging
 app.use(morgan('combined'));
@@ -63,6 +76,7 @@ app.get('/health', (req, res) => {
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/clients', clientRoutes);
+app.use('/api/projects', projectRoutes);
 app.use('/api/work-entries', workEntryRoutes);
 app.use('/api/reports', reportRoutes);
 
