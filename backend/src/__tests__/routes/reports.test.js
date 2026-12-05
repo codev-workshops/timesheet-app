@@ -47,6 +47,7 @@ describe('Report Routes', () => {
       get: jest.fn()
     };
     getDatabase.mockReturnValue(mockDb);
+    jest.spyOn(console, 'error').mockImplementation(() => {});
     
     // Mock fs methods
     fs.existsSync = jest.fn().mockReturnValue(true);
@@ -56,6 +57,7 @@ describe('Report Routes', () => {
 
   afterEach(() => {
     jest.clearAllMocks();
+    console.error.mockRestore();
   });
 
   describe('GET /api/reports/client/:clientId', () => {
