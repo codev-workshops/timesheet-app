@@ -180,7 +180,7 @@ const ClientsPage: React.FC = () => {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+      <Box display="flex" flexWrap="wrap" gap={2} justifyContent="space-between" alignItems="center" mb={3}>
         <Typography variant="h4">Clients</Typography>
         <Box display="flex" gap={2}>
           {activeClientCount > 0 && (

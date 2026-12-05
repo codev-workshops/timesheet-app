@@ -5,8 +5,10 @@
   "description": "Playwright end-to-end tests for timesheet-app",
   "scripts": {
     "test": "playwright test",
-    "test:headed": "playwright test --headed",
+    "test:headed": "playwright test --headed --project=chromium",
     "test:ui": "playwright test --ui",
+    "test:visual": "playwright test --project=visual-desktop --project=visual-mobile",
+    "test:visual:update": "playwright test --project=visual-desktop --project=visual-mobile --update-snapshots",
     "report": "playwright show-report",
     "typecheck": "tsc --noEmit",
     "install:browsers": "playwright install --with-deps chromium"

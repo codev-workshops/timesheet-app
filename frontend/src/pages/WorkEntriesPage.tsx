@@ -207,7 +207,7 @@ const WorkEntriesPage: React.FC = () => {
   return (
     <LocalizationProvider dateAdapter={AdapterDateFns}>
       <Box>
-        <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+        <Box display="flex" flexWrap="wrap" gap={2} justifyContent="space-between" alignItems="center" mb={3}>
           <Typography variant="h4">Work Entries</Typography>
           <Button
             variant="contained"
