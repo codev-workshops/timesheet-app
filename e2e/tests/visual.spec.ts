@@ -15,7 +15,8 @@ import { createClientViaApi } from './helpers';
  *   browser's locale and time zone; the visual projects pin `locale: 'en-US'` and
  *   `timezoneId: 'UTC'` in playwright.config.ts so baselines match across machines.
  * - The browser clock is frozen because the work-entry form defaults its date to `new Date()`.
- * - Baselines are platform-specific (`-linux.png`); font rendering differs on macOS/Windows.
+ * - Baselines are platform-specific (`-linux.png`) and made with the headless shell; the spec
+ *   skips on macOS/Windows, and `--headed` runs (full Chromium) render overlays slightly differently.
  */
 
 const EMAIL = 'visual-test@example.com';
@@ -103,7 +104,24 @@ async function openPage(page: Page, path: string, heading: string): Promise<void
   await settle(page);
 }
 
+/** The dashboard has no spinner: wait until both its queries (clients, work entries) have rendered. */
+async function expectDashboardLoaded(page: Page): Promise<void> {
+  const stats: Array<[string, string]> = [
+    ['Total Clients', '1'],
+    ['Total Work Entries', '1'],
+    ['Total Hours', ENTRY.hours.toFixed(2)],
+  ];
+  for (const [title, value] of stats) {
+    const card = page.locator('.MuiCard-root').filter({ hasText: title });
+    await expect(card.getByText(value, { exact: true })).toBeVisible();
+  }
+  await expect(page.getByText(ENTRY.description)).toBeVisible();
+}
+
 test.describe('Visual regression', () => {
+  // Committed baselines are Linux-only (-linux.png); font rendering differs on macOS/Windows.
+  test.skip(process.platform !== 'linux', 'Visual baselines are Linux-only; run in CI or a Linux container');
+
   test.beforeAll(async ({ playwright }, testInfo) => {
     const api = await playwright.request.newContext({ baseURL: testInfo.project.use.baseURL });
     try {
@@ -134,7 +152,7 @@ test.describe('Visual regression', () => {
 
     test('dashboard', async ({ page }) => {
       await openPage(page, '/dashboard', 'Dashboard');
-      await expect(page.getByText(ENTRY.description)).toBeVisible();
+      await expectDashboardLoaded(page);
       await expect(page).toHaveScreenshot('dashboard.png', { fullPage: true });
       // Component-level shot: small changes such as a stat icon colour stay under the 0.2%
       // full-page threshold but are well above it relative to the cards alone.
@@ -177,6 +195,7 @@ test.describe('Visual regression', () => {
     test('mobile navigation drawer', async ({ page }, testInfo) => {
       test.skip(testInfo.project.name !== 'visual-mobile', 'The drawer is permanent on desktop');
       await openPage(page, '/dashboard', 'Dashboard');
+      await expectDashboardLoaded(page);
       await page.getByRole('button', { name: 'open drawer' }).click();
       const drawer = page.locator('.MuiDrawer-modal .MuiDrawer-paper');
       await expect(drawer.getByRole('button', { name: 'Reports' })).toBeVisible();
