@@ -31,6 +31,7 @@ export function clientCrud() {
     }, email, ENDPOINTS.createClient);
     checkStatus(res, 201, 'create client');
     clientId = json(res, 'client.id');
+    check(clientId, { 'created client has id': (id) => Boolean(id) });
   });
   if (!clientId) return;
   think();

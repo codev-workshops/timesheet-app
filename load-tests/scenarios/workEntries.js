@@ -27,6 +27,7 @@ export function workEntryFlow(data) {
     }, email, ENDPOINTS.createWorkEntry);
     checkStatus(res, 201, 'create work entry');
     entryId = json(res, 'workEntry.id');
+    check(entryId, { 'created work entry has id': (id) => Boolean(id) });
   });
   if (!entryId) return;
   think();
@@ -56,7 +57,7 @@ export function workEntryFlow(data) {
     let res = post(`/api/work-entries/${entryId}/duplicate`, { date: isoDate(0) }, email, ENDPOINTS.duplicateWorkEntry);
     checkStatus(res, 201, 'duplicate work entry');
     const duplicateId = json(res, 'workEntry.id');
-    if (!duplicateId) return;
+    if (!check(duplicateId, { 'duplicated work entry has id': (id) => Boolean(id) })) return;
 
     res = del(`/api/work-entries/${duplicateId}`, email, ENDPOINTS.deleteWorkEntry);
     checkStatus(res, 200, 'delete work entry');
