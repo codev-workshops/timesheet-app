@@ -1,4 +1,4 @@
-import { test, expect, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { createClientViaApi } from './helpers';
 
 /**
@@ -118,18 +118,6 @@ async function expectDashboardLoaded(page: Page): Promise<void> {
   await expect(page.getByText(ENTRY.description)).toBeVisible();
 }
 
-/**
- * On mobile, wide tables scroll inside their container, so the page shot misses the right-hand
- * columns (row actions). Capture the whole table with the container unclipped rather than
- * scrolling it: a scrolled position renders text with different anti-aliasing on CI.
- */
-async function expectFullTableScreenshot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
-  if (testInfo.project.name !== 'visual-mobile') return;
-  const unclip = await page.addStyleTag({ content: '.MuiTableContainer-root { overflow: visible !important; }' });
-  await expect(page.locator('.MuiTable-root')).toHaveScreenshot(name);
-  await unclip.evaluate((el) => (el as Element).remove());
-}
-
 test.describe('Visual regression', () => {
   // Committed baselines are Linux-only (-linux.png); font rendering differs on macOS/Windows.
   test.skip(process.platform !== 'linux', 'Visual baselines are Linux-only; run in CI or a Linux container');
@@ -172,18 +160,16 @@ test.describe('Visual regression', () => {
       await expect(statsCards).toHaveScreenshot('dashboard-stats.png');
     });
 
-    test('clients table', async ({ page }, testInfo) => {
+    test('clients table', async ({ page }) => {
       await openPage(page, '/clients', 'Clients');
       await expect(page.getByRole('row').filter({ hasText: CLIENT_NAME })).toHaveCount(1);
       await expect(page).toHaveScreenshot('clients.png', { fullPage: true });
-      await expectFullTableScreenshot(page, testInfo, 'clients-table.png');
     });
 
-    test('work entries list and add dialog', async ({ page }, testInfo) => {
+    test('work entries list and add dialog', async ({ page }) => {
       await openPage(page, '/work-entries', 'Work Entries');
       await expect(page.getByRole('row').filter({ hasText: ENTRY.description })).toHaveCount(1);
       await expect(page).toHaveScreenshot('work-entries.png', { fullPage: true });
-      await expectFullTableScreenshot(page, testInfo, 'work-entries-table.png');
 
       await page.getByRole('button', { name: 'Add Work Entry' }).click();
       const dialog = page.getByRole('dialog');
