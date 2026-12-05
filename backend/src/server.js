@@ -13,6 +13,7 @@ const projectRoutes = require('./routes/projects');
 
 const { initializeDatabase } = require('./database/init');
 const { errorHandler } = require('./middleware/errorHandler');
+const { envPositiveInt } = require('./config/env');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -23,12 +24,6 @@ app.use(cors({
   origin: process.env.FRONTEND_URL || 'http://localhost:5173',
   credentials: true
 }));
-
-// Positive integer from the environment, or the fallback when unset/invalid
-function envPositiveInt(name, fallback) {
-  const parsed = Number.parseInt(process.env[name], 10);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
-}
 
 // Rate limiting (limits are overridable for load testing, see load-tests/README.md)
 const limiter = rateLimit({
