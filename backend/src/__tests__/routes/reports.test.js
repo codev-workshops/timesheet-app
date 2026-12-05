@@ -280,7 +280,9 @@ describe('Report Routes', () => {
 
       const response = await request(app).get('/api/reports/client/1');
 
+      expect(response.status).toBe(200);
       expect(response.body.totalHours).toBe(7.5);
+      expect(response.body.entryCount).toBe(3);
     });
 
     test('should handle integer hours', async () => {
@@ -297,7 +299,9 @@ describe('Report Routes', () => {
 
       const response = await request(app).get('/api/reports/client/1');
 
+      expect(response.status).toBe(200);
       expect(response.body.totalHours).toBe(12);
+      expect(response.body.entryCount).toBe(2);
     });
   });
 
@@ -399,6 +403,10 @@ describe('Report Routes', () => {
 
       await request(app).get('/api/reports/export/csv/1');
 
+      expect(fs.existsSync).toHaveBeenCalledWith(expect.stringMatching(/temp$/));
+      expect(csvWriter.createObjectCsvWriter).toHaveBeenCalledWith(
+        expect.objectContaining({ path: expect.stringContaining('Test_Client_report_') })
+      );
       expect(fs.mkdirSync).not.toHaveBeenCalled();
     });
   });
