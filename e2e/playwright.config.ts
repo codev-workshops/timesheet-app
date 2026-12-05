@@ -18,7 +18,11 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   timeout: 30_000,
-  expect: { timeout: 10_000 },
+  expect: {
+    timeout: 10_000,
+    // Visual regression defaults: fail when more than 0.2% of pixels differ.
+    toHaveScreenshot: { maxDiffPixelRatio: 0.002, animations: 'disabled' },
+  },
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: BASE_URL,
@@ -30,7 +34,33 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      testIgnore: '**/visual.spec.ts',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
+    },
+    // Visual regression projects. Baselines live in tests/visual.spec.ts-snapshots/ and are
+    // named per project and platform (e.g. dashboard-visual-desktop-linux.png).
+    // `toLocaleDateString` output depends on the browser's locale and time zone, so both are
+    // pinned here to keep baselines reproducible across machines. They are set per project
+    // (not globally) so the functional tests keep comparing against the host's local date.
+    {
+      name: 'visual-desktop',
+      testMatch: '**/visual.spec.ts',
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1280, height: 720 },
+        locale: 'en-US',
+        timezoneId: 'UTC',
+      },
+    },
+    {
+      name: 'visual-mobile',
+      testMatch: '**/visual.spec.ts',
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 375, height: 667 },
+        locale: 'en-US',
+        timezoneId: 'UTC',
+      },
     },
   ],
   webServer: [
