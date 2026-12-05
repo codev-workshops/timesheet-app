@@ -32,10 +32,12 @@ describe('Client Routes', () => {
       run: jest.fn()
     };
     getDatabase.mockReturnValue(mockDb);
+    jest.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
     jest.clearAllMocks();
+    console.error.mockRestore();
   });
 
   describe('GET /api/clients', () => {
@@ -168,6 +170,12 @@ describe('Client Routes', () => {
         .send(newClient);
 
       expect(response.status).toBe(201);
+      expect(response.body.client).toEqual(createdClient);
+      expect(mockDb.run).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO clients'),
+        ['Client Without Desc', null, null, null, 'test@example.com'],
+        expect.any(Function)
+      );
     });
 
     test('should return 400 for missing name', async () => {
@@ -243,6 +251,11 @@ describe('Client Routes', () => {
         .send({ description: 'New Description' });
 
       expect(response.status).toBe(200);
+      expect(mockDb.run).toHaveBeenCalledWith(
+        expect.stringContaining('SET description = ?, updated_at = CURRENT_TIMESTAMP'),
+        ['New Description', 1, 'test@example.com'],
+        expect.any(Function)
+      );
     });
 
     test('should return 404 if client not found', async () => {
@@ -452,6 +465,12 @@ describe('Client Routes', () => {
         .send({ description: '' });
 
       expect(response.status).toBe(200);
+      expect(response.body.client).toEqual(updatedClient);
+      expect(mockDb.run).toHaveBeenCalledWith(
+        expect.stringContaining('SET description = ?, updated_at = CURRENT_TIMESTAMP'),
+        [null, 1, 'test@example.com'],
+        expect.any(Function)
+      );
     });
   });
 });

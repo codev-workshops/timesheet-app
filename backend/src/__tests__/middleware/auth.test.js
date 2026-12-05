@@ -22,10 +22,12 @@ describe('Authentication Middleware', () => {
     };
     
     getDatabase.mockReturnValue(mockDb);
+    jest.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
     jest.clearAllMocks();
+    console.error.mockRestore();
   });
 
   describe('Email Header Validation', () => {

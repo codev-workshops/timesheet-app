@@ -25,10 +25,12 @@ describe('Auth Routes', () => {
       run: jest.fn()
     };
     getDatabase.mockReturnValue(mockDb);
+    jest.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
     jest.clearAllMocks();
+    console.error.mockRestore();
   });
 
   describe('POST /api/auth/login', () => {

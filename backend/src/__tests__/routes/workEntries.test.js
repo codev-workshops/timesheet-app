@@ -32,10 +32,12 @@ describe('Work Entry Routes', () => {
       run: jest.fn()
     };
     getDatabase.mockReturnValue(mockDb);
+    jest.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
     jest.clearAllMocks();
+    console.error.mockRestore();
   });
 
   describe('GET /api/work-entries', () => {
@@ -259,6 +261,11 @@ describe('Work Entry Routes', () => {
         .send({ clientId: 2 });
 
       expect(response.status).toBe(200);
+      expect(mockDb.run).toHaveBeenCalledWith(
+        expect.stringContaining('SET client_id = ?, updated_at = CURRENT_TIMESTAMP'),
+        [2, 1, 'test@example.com'],
+        expect.any(Function)
+      );
     });
 
     test('should return 404 if work entry not found', async () => {
@@ -542,6 +549,11 @@ describe('Work Entry Routes', () => {
         .send({ description: 'New description' });
 
       expect(response.status).toBe(200);
+      expect(mockDb.run).toHaveBeenCalledWith(
+        expect.stringContaining('SET description = ?, updated_at = CURRENT_TIMESTAMP'),
+        ['New description', 1, 'test@example.com'],
+        expect.any(Function)
+      );
     });
 
     test('should update description to null when empty string provided', async () => {
@@ -562,6 +574,11 @@ describe('Work Entry Routes', () => {
         .send({ description: '' });
 
       expect(response.status).toBe(200);
+      expect(mockDb.run).toHaveBeenCalledWith(
+        expect.stringContaining('SET description = ?, updated_at = CURRENT_TIMESTAMP'),
+        [null, 1, 'test@example.com'],
+        expect.any(Function)
+      );
     });
 
     test('should update multiple fields at once', async () => {
