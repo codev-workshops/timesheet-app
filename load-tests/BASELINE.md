@@ -26,7 +26,7 @@ capacity limit.
 | Metric | Value |
 | --- | --- |
 | Requests (test phase) | 5388 |
-| Throughput (all requests) | 19.53 req/s |
+| Throughput (all requests, incl. setup) | 19.53 req/s |
 | Peak VUs | 25 |
 | Iterations | 1056 |
 | p50 / p90 / p95 / p99 latency | 1.14 / 2.14 / 7.43 / 13.87 ms |
@@ -60,7 +60,7 @@ capacity limit.
 | Metric | Value |
 | --- | --- |
 | Requests (test phase) | 17411 |
-| Throughput (all requests) | 36.92 req/s |
+| Throughput (all requests, incl. setup) | 36.92 req/s |
 | Peak VUs | 50 |
 | Iterations | 3409 |
 | p50 / p90 / p95 / p99 latency | 1.05 / 1.96 / 6.96 / 10.64 ms |

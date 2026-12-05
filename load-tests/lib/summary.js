@@ -31,8 +31,11 @@ function endpointRows(metrics) {
 
 function markdown(data, testName) {
   const m = data.metrics;
-  const duration = m['http_req_duration{phase:test}'].values;
-  const failed = m['http_req_failed{phase:test}'].values;
+  // Metrics are missing when setup() aborts before any scenario runs.
+  const values = (name) => (m[name] ? m[name].values : {});
+  const duration = values('http_req_duration{phase:test}');
+  const failed = values('http_req_failed{phase:test}');
+  const pct = (v) => (v === undefined ? '-' : `${(v * 100).toFixed(3)}%`);
   const lines = [
     `# ${testName} — ${PROFILE_NAME} profile`,
     '',
@@ -40,14 +43,14 @@ function markdown(data, testName) {
     '',
     '| Metric | Value |',
     '| --- | --- |',
-    `| Requests (test phase) | ${duration.count} |`,
-    `| Throughput (all requests) | ${fmt(m.http_reqs.values.rate)} req/s |`,
-    `| Peak VUs | ${m.vus_max.values.max} |`,
-    `| Iterations | ${m.iterations.values.count} |`,
+    `| Requests (test phase) | ${duration.count ?? 0} |`,
+    `| Throughput (all requests, incl. setup) | ${fmt(values('http_reqs').rate)} req/s |`,
+    `| Peak VUs | ${values('vus_max').max ?? 0} |`,
+    `| Iterations | ${values('iterations').count ?? 0} |`,
     `| p50 / p90 / p95 / p99 latency | ${fmt(duration.med)} / ${fmt(duration['p(90)'])} / ${fmt(duration['p(95)'])} / ${fmt(duration['p(99)'])} ms |`,
     `| Max latency | ${fmt(duration.max)} ms |`,
-    `| Error rate | ${(failed.rate * 100).toFixed(3)}% |`,
-    `| Checks passed | ${(m.checks.values.rate * 100).toFixed(3)}% |`,
+    `| Error rate | ${pct(failed.rate)} |`,
+    `| Checks passed | ${pct(values('checks').rate)} |`,
     '',
     '| Endpoint | Requests | p50 (ms) | p90 (ms) | p95 (ms) | p99 (ms) | Max (ms) | Errors | Thresholds |',
     '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |',

@@ -76,4 +76,4 @@ Pass with `-e NAME=value`.
 | `THINK_MIN`, `THINK_MAX` | `1`, `3` | Think time range in seconds |
 | `REPORT_USERS`, `ENTRIES_PER_REPORT_USER` | `10`, `60` | Report seed data volume |
 | `P95_MS`, `MAX_ERROR_RATE` | `500`, `0.01` | Threshold values |
-| `RESULTS_DIR` | `results` | Where summary files are written |
+| `RESULTS_DIR` | `results` | Where summary files are written (must already exist; k6 does not create it) |
