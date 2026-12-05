@@ -227,6 +227,8 @@ npm run test:coverage       # Run tests with coverage report
 npm run test:watch          # Run tests in watch mode
 ```
 
+**Load tests (k6):** see [load-tests/README.md](load-tests/README.md) and the [baseline results](load-tests/BASELINE.md).
+
 ### Test Coverage
 
 The backend has comprehensive test coverage with **161 tests** across 8 test suites:
