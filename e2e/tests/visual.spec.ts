@@ -1,4 +1,4 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 import { createClientViaApi } from './helpers';
 
 /**
@@ -118,6 +118,16 @@ async function expectDashboardLoaded(page: Page): Promise<void> {
   await expect(page.getByText(ENTRY.description)).toBeVisible();
 }
 
+/** On mobile, wide tables scroll inside their container: capture the far end (row actions) too. */
+async function expectTableEndScreenshot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
+  if (testInfo.project.name !== 'visual-mobile') return;
+  const container = page.locator('.MuiTableContainer-root');
+  await container.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+  });
+  await expect(container).toHaveScreenshot(name);
+}
+
 test.describe('Visual regression', () => {
   // Committed baselines are Linux-only (-linux.png); font rendering differs on macOS/Windows.
   test.skip(process.platform !== 'linux', 'Visual baselines are Linux-only; run in CI or a Linux container');
@@ -160,16 +170,18 @@ test.describe('Visual regression', () => {
       await expect(statsCards).toHaveScreenshot('dashboard-stats.png');
     });
 
-    test('clients table', async ({ page }) => {
+    test('clients table', async ({ page }, testInfo) => {
       await openPage(page, '/clients', 'Clients');
       await expect(page.getByRole('row').filter({ hasText: CLIENT_NAME })).toHaveCount(1);
       await expect(page).toHaveScreenshot('clients.png', { fullPage: true });
+      await expectTableEndScreenshot(page, testInfo, 'clients-table-end.png');
     });
 
-    test('work entries list and add dialog', async ({ page }) => {
+    test('work entries list and add dialog', async ({ page }, testInfo) => {
       await openPage(page, '/work-entries', 'Work Entries');
       await expect(page.getByRole('row').filter({ hasText: ENTRY.description })).toHaveCount(1);
       await expect(page).toHaveScreenshot('work-entries.png', { fullPage: true });
+      await expectTableEndScreenshot(page, testInfo, 'work-entries-table-end.png');
 
       await page.getByRole('button', { name: 'Add Work Entry' }).click();
       const dialog = page.getByRole('dialog');
