@@ -70,7 +70,7 @@ Severity uses CVSS v3/v4 base score (v2 fallback): CRITICAL ≥ 9.0, HIGH 7.0–
 | uc-cve-remediation-regulatory-compliance | `org.springframework.security:*:6.4.13` (5 modules) | CVE-2026-22751 | 4.8 | OWASP DC (NVD API) | Remediated ([uc-cve #14][uc14]) |
 | uc-cve-remediation-regulatory-compliance | `org.springframework:*:6.2.19` (13 modules) | CVE-2026-59280 | 4.3 | OWASP DC (NVD API) | Remediated ([uc-cve #14][uc14]) |
 
-## LOW (4 before, 0 open)
+## LOW (3 before, 0 open; minimatch listed at 2 locations)
 
 | Repo | Dependency / file | CVE / rule ID | CVSS | Source | Status |
 |---|---|---|---|---|---|
