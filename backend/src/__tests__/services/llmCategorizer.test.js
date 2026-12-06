@@ -102,6 +102,15 @@ describe('llmCategorizer.categorizeEntry', () => {
     await expect(categorizeEntry(entry)).resolves.toEqual({ category: 'other', summary: 'Fixed login bug', source: 'fallback' });
   });
 
+  test('does not log any part of a malformed model response', async () => {
+    global.fetch.mockResolvedValue(llmResponse('secret-model-output {'));
+
+    await expect(categorizeEntry(entry)).resolves.toMatchObject({ source: 'fallback' });
+    const logged = console.warn.mock.calls.flat().join(' ');
+    expect(logged).toContain('malformed JSON in LLM response');
+    expect(logged).not.toContain('secret-model-output');
+  });
+
   test('falls back on network errors without logging the API key or response', async () => {
     global.fetch.mockRejectedValue(new Error('ECONNREFUSED'));
 

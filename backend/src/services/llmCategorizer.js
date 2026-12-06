@@ -88,13 +88,24 @@ async function categorizeEntry({ description, clientName, hours, date }) {
 
     return normalizeResult(parseContent(content), description);
   } catch (error) {
-    // Log only the error type/message: never the API key or the model output.
-    const reason = error.name === 'AbortError' ? `timed out after ${timeoutMs}ms` : error.message;
+    // Never log the API key or any part of the model output.
+    const reason = describeFailure(error, timeoutMs);
     console.warn(`LLM categorization fell back: ${reason}`);
     return fallback(description);
   } finally {
     clearTimeout(timer);
   }
+}
+
+function describeFailure(error, timeoutMs) {
+  if (error.name === 'AbortError') {
+    return `timed out after ${timeoutMs}ms`;
+  }
+  // JSON.parse messages quote the offending input, so report only the type.
+  if (error instanceof SyntaxError) {
+    return 'malformed JSON in LLM response';
+  }
+  return error.message;
 }
 
 module.exports = { categorizeEntry, CATEGORIES };
