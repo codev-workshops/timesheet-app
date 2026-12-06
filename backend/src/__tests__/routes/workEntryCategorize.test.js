@@ -39,6 +39,9 @@ describe('POST /api/work-entries/:id/categorize', () => {
     mockDb = {
       get: jest.fn((query, params, callback) => callback(null, row)),
       run: jest.fn(function(query, params, callback) {
+        if (query.includes('AND category IS NULL') && row.category !== null) {
+          return callback.call({ changes: 0 }, null);
+        }
         row = { ...row, category: params[0], summary: params[1] };
         callback.call({ changes: 1 }, null);
       })
@@ -61,7 +64,8 @@ describe('POST /api/work-entries/:id/categorize', () => {
       workEntry: { ...storedEntry, category: 'development', summary: 'Fixed a login bug.' },
       category: 'development',
       summary: 'Fixed a login bug.',
-      source: 'llm'
+      source: 'llm',
+      keptExisting: false
     });
     expect(categorizeEntry).toHaveBeenCalledWith({
       description: 'Fixed login bug', clientName: 'Acme', hours: 3, date: '2024-01-15'
@@ -84,6 +88,57 @@ describe('POST /api/work-entries/:id/categorize', () => {
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({ category: 'other', summary: null, source: 'fallback' });
     expect(categorizeEntry).not.toHaveBeenCalled();
+  });
+
+  test('persists a fallback on an uncategorized entry, guarded against concurrent categorization', async () => {
+    categorizeEntry.mockResolvedValue({ category: 'other', summary: 'Fixed login bug', source: 'fallback' });
+    const user = nextUser();
+
+    const response = await categorize(1, user);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      workEntry: { ...storedEntry, category: 'other', summary: 'Fixed login bug' },
+      category: 'other',
+      summary: 'Fixed login bug',
+      source: 'fallback',
+      keptExisting: false
+    });
+    expect(mockDb.run).toHaveBeenCalledWith(
+      'UPDATE work_entries SET category = ?, summary = ? WHERE id = ? AND user_email = ? AND description IS ? AND category IS NULL',
+      ['other', 'Fixed login bug', 1, user, 'Fixed login bug'],
+      expect.any(Function)
+    );
+  });
+
+  test('keeps the existing category and summary when the LLM is unavailable', async () => {
+    row = { ...storedEntry, category: 'development', summary: 'Fixed a login bug.' };
+    categorizeEntry.mockResolvedValue({ category: 'other', summary: 'Fixed login bug', source: 'fallback' });
+    const user = nextUser();
+
+    const response = await categorize(1, user);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      workEntry: { ...storedEntry, category: 'development', summary: 'Fixed a login bug.' },
+      category: 'development',
+      summary: 'Fixed a login bug.',
+      source: 'fallback',
+      keptExisting: true
+    });
+    expect(mockDb.get).toHaveBeenCalledWith(
+      'SELECT description, category FROM work_entries WHERE id = ? AND user_email = ?', [1, user], expect.any(Function)
+    );
+  });
+
+  test('lets an LLM result overwrite an existing category', async () => {
+    row = { ...storedEntry, category: 'other', summary: 'Fixed login bug' };
+
+    const response = await categorize(1, nextUser());
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ category: 'development', summary: 'Fixed a login bug.', source: 'llm', keptExisting: false });
+    expect(row).toMatchObject({ category: 'development', summary: 'Fixed a login bug.' });
   });
 
   test('returns 404 for another user\'s (or a missing) entry', async () => {
@@ -157,15 +212,33 @@ describe('POST /api/work-entries/:id/categorize', () => {
       const user = nextUser();
       mockDb.get
         .mockImplementationOnce((query, params, callback) => callback(null, row))
-        .mockImplementationOnce((query, params, callback) => callback(null, { id: 1 }));
+        .mockImplementationOnce((query, params, callback) => callback(null, { description: 'Edited', category: null }));
 
       const response = await categorize(1, user);
 
       expect(response.status).toBe(409);
       expect(response.body).toEqual({ error: 'Work entry was edited during categorization; please categorize it again' });
       expect(mockDb.get).toHaveBeenLastCalledWith(
-        'SELECT id FROM work_entries WHERE id = ? AND user_email = ?', [1, user], expect.any(Function)
+        'SELECT description, category FROM work_entries WHERE id = ? AND user_email = ?', [1, user], expect.any(Function)
       );
+    });
+
+    test('returns 409 for a fallback when the description was edited during categorization', async () => {
+      categorizeEntry.mockResolvedValue({ category: 'other', summary: 'Fixed login bug', source: 'fallback' });
+      mockDb.get
+        .mockImplementationOnce((query, params, callback) => callback(null, row))
+        .mockImplementationOnce((query, params, callback) => callback(null, { description: 'Edited', category: 'meeting' }));
+
+      expect((await categorize(1, nextUser())).status).toBe(409);
+    });
+
+    test('returns 404 for a fallback when the entry disappears before saving', async () => {
+      categorizeEntry.mockResolvedValue({ category: 'other', summary: 'Fixed login bug', source: 'fallback' });
+      mockDb.get
+        .mockImplementationOnce((query, params, callback) => callback(null, row))
+        .mockImplementationOnce((query, params, callback) => callback(null, undefined));
+
+      expect((await categorize(1, nextUser())).status).toBe(404);
     });
 
     test('returns 500 when re-checking the entry fails', async () => {

@@ -32,6 +32,7 @@ export interface CategorizeWorkEntryResponse {
   category: string;
   summary: string | null;
   source: 'llm' | 'fallback';
+  keptExisting: boolean;
 }
 
 export interface WorkEntryWithClient extends WorkEntry {

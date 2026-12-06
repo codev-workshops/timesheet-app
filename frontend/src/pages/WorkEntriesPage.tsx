@@ -55,6 +55,7 @@ const WorkEntriesPage: React.FC = () => {
     date: new Date(),
   });
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
 
   const queryClient = useQueryClient();
 
@@ -104,8 +105,11 @@ const WorkEntriesPage: React.FC = () => {
 
   const categorizeMutation = useMutation({
     mutationFn: (id: number) => apiClient.categorizeWorkEntry(id),
-    onSuccess: () => {
+    onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ['workEntries'] });
+      if (result.source === 'fallback' && result.keptExisting) {
+        setInfo('LLM unavailable, kept the existing category and summary.');
+      }
     },
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
@@ -237,6 +241,12 @@ const WorkEntriesPage: React.FC = () => {
           </Alert>
         )}
 
+        {info && !open && (
+          <Alert severity="info" sx={{ mb: 2 }} onClose={() => setInfo('')}>
+            {info}
+          </Alert>
+        )}
+
         {clients.length === 0 && workEntries.length === 0 ? (
           <Paper sx={{ p: 3, textAlign: 'center' }}>
             <Typography color="text.secondary" sx={{ mb: 2 }}>
@@ -301,6 +311,7 @@ const WorkEntriesPage: React.FC = () => {
                           <IconButton
                             onClick={() => {
                               setError('');
+                              setInfo('');
                               categorizeMutation.mutate(entry.id);
                             }}
                             color="secondary"

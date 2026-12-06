@@ -301,9 +301,35 @@ router.post('/:id/categorize', categorizeLimiter, (req, res, next) => {
 
       categorization
         .then(({ category, summary, source }) => {
-          // Only save if the description is unchanged since it was sent to the LLM.
+          const isFallback = source === 'fallback';
+          const sendEntry = (keptExisting) => db.get(
+            `SELECT ${workEntryColumns}
+             FROM work_entries we
+             JOIN clients c ON we.client_id = c.id
+             WHERE we.id = ? AND we.user_email = ?`,
+            [workEntryId, req.userEmail],
+            (err, row) => {
+              if (err) {
+                console.error('Database error:', err);
+                return res.status(500).json({ error: 'Work entry categorized but failed to retrieve' });
+              }
+              if (!row) {
+                return res.status(404).json({ error: 'Work entry not found' });
+              }
+
+              res.json(keptExisting
+                ? { workEntry: row, category: row.category, summary: row.summary, source, keptExisting }
+                : { workEntry: row, category, summary, source, keptExisting });
+            }
+          );
+
+          // Only save if the description is unchanged since it was sent to the LLM,
+          // and never let a fallback overwrite an entry that is already categorized.
+          const updateSql = isFallback
+            ? 'UPDATE work_entries SET category = ?, summary = ? WHERE id = ? AND user_email = ? AND description IS ? AND category IS NULL'
+            : 'UPDATE work_entries SET category = ?, summary = ? WHERE id = ? AND user_email = ? AND description IS ?';
           db.run(
-            'UPDATE work_entries SET category = ?, summary = ? WHERE id = ? AND user_email = ? AND description IS ?',
+            updateSql,
             [category, summary, workEntryId, req.userEmail, entry.description],
             function(err) {
               if (err) {
@@ -313,7 +339,7 @@ router.post('/:id/categorize', categorizeLimiter, (req, res, next) => {
 
               if (this.changes === 0) {
                 return db.get(
-                  'SELECT id FROM work_entries WHERE id = ? AND user_email = ?',
+                  'SELECT description, category FROM work_entries WHERE id = ? AND user_email = ?',
                   [workEntryId, req.userEmail],
                   (err, current) => {
                     if (err) {
@@ -323,6 +349,9 @@ router.post('/:id/categorize', categorizeLimiter, (req, res, next) => {
                     if (!current) {
                       return res.status(404).json({ error: 'Work entry not found' });
                     }
+                    if (isFallback && current.description === entry.description && current.category !== null) {
+                      return sendEntry(true);
+                    }
                     res.status(409).json({
                       error: 'Work entry was edited during categorization; please categorize it again'
                     });
@@ -330,21 +359,7 @@ router.post('/:id/categorize', categorizeLimiter, (req, res, next) => {
                 );
               }
 
-              db.get(
-                `SELECT ${workEntryColumns}
-                 FROM work_entries we
-                 JOIN clients c ON we.client_id = c.id
-                 WHERE we.id = ? AND we.user_email = ?`,
-                [workEntryId, req.userEmail],
-                (err, row) => {
-                  if (err) {
-                    console.error('Database error:', err);
-                    return res.status(500).json({ error: 'Work entry categorized but failed to retrieve' });
-                  }
-
-                  res.json({ workEntry: row, category, summary, source });
-                }
-              );
+              sendEntry(false);
             }
           );
         })
