@@ -301,9 +301,10 @@ router.post('/:id/categorize', categorizeLimiter, (req, res, next) => {
 
       categorization
         .then(({ category, summary, source }) => {
+          // Only save if the description is unchanged since it was sent to the LLM.
           db.run(
-            'UPDATE work_entries SET category = ?, summary = ? WHERE id = ? AND user_email = ?',
-            [category, summary, workEntryId, req.userEmail],
+            'UPDATE work_entries SET category = ?, summary = ? WHERE id = ? AND user_email = ? AND description IS ?',
+            [category, summary, workEntryId, req.userEmail, entry.description],
             function(err) {
               if (err) {
                 console.error('Database error:', err);
@@ -311,7 +312,22 @@ router.post('/:id/categorize', categorizeLimiter, (req, res, next) => {
               }
 
               if (this.changes === 0) {
-                return res.status(404).json({ error: 'Work entry not found' });
+                return db.get(
+                  'SELECT id FROM work_entries WHERE id = ? AND user_email = ?',
+                  [workEntryId, req.userEmail],
+                  (err, current) => {
+                    if (err) {
+                      console.error('Database error:', err);
+                      return res.status(500).json({ error: 'Failed to save categorization' });
+                    }
+                    if (!current) {
+                      return res.status(404).json({ error: 'Work entry not found' });
+                    }
+                    res.status(409).json({
+                      error: 'Work entry was edited during categorization; please categorize it again'
+                    });
+                  }
+                );
               }
 
               db.get(

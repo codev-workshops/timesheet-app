@@ -70,8 +70,8 @@ describe('POST /api/work-entries/:id/categorize', () => {
       expect.stringContaining('WHERE we.id = ? AND we.user_email = ?'), [1, user], expect.any(Function)
     );
     expect(mockDb.run).toHaveBeenCalledWith(
-      'UPDATE work_entries SET category = ?, summary = ? WHERE id = ? AND user_email = ?',
-      ['development', 'Fixed a login bug.', 1, user],
+      'UPDATE work_entries SET category = ?, summary = ? WHERE id = ? AND user_email = ? AND description IS ?',
+      ['development', 'Fixed a login bug.', 1, user, 'Fixed login bug'],
       expect.any(Function)
     );
   });
@@ -138,12 +138,44 @@ describe('POST /api/work-entries/:id/categorize', () => {
     expect(response.body).toEqual({ error: 'Failed to save categorization' });
   });
 
-  test('returns 404 when the entry disappears before saving', async () => {
-    mockDb.run.mockImplementation(function(query, params, callback) {
-      callback.call({ changes: 0 }, null);
+  describe('when the conditional save matches no row', () => {
+    beforeEach(() => {
+      mockDb.run.mockImplementation(function(query, params, callback) {
+        callback.call({ changes: 0 }, null);
+      });
     });
 
-    expect((await categorize(1, nextUser())).status).toBe(404);
+    test('returns 404 when the entry disappears before saving', async () => {
+      mockDb.get
+        .mockImplementationOnce((query, params, callback) => callback(null, row))
+        .mockImplementationOnce((query, params, callback) => callback(null, undefined));
+
+      expect((await categorize(1, nextUser())).status).toBe(404);
+    });
+
+    test('returns 409 without saving when the description was edited during categorization', async () => {
+      const user = nextUser();
+      mockDb.get
+        .mockImplementationOnce((query, params, callback) => callback(null, row))
+        .mockImplementationOnce((query, params, callback) => callback(null, { id: 1 }));
+
+      const response = await categorize(1, user);
+
+      expect(response.status).toBe(409);
+      expect(response.body).toEqual({ error: 'Work entry was edited during categorization; please categorize it again' });
+      expect(mockDb.get).toHaveBeenLastCalledWith(
+        'SELECT id FROM work_entries WHERE id = ? AND user_email = ?', [1, user], expect.any(Function)
+      );
+    });
+
+    test('returns 500 when re-checking the entry fails', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      mockDb.get
+        .mockImplementationOnce((query, params, callback) => callback(null, row))
+        .mockImplementationOnce((query, params, callback) => callback(new Error('db down')));
+
+      expect((await categorize(1, nextUser())).status).toBe(500);
+    });
   });
 
   test('returns 500 when re-reading the categorized entry fails', async () => {
