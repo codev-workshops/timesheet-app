@@ -2,13 +2,14 @@
 
 Scans run 2026-12-06 under Node 20.20.2 / npm 10.8.2 with `npm audit --json --package-lock-only` (backend/, frontend/, e2e/) and `npx eslint . --format json` (frontend/; backend/ has no ESLint config). See `SECURITY_BACKLOG.md` for the cross-repo backlog.
 
-There were **no CRITICAL or HIGH findings**. This PR fixes the LOW finding and documents the remaining MEDIUM finding as an accepted dev-only risk.
+There were **no CRITICAL or HIGH findings**. This PR fixes the LOW finding and documents the remaining MEDIUM finding (glob, test runner and build-time tooling only) as an accepted risk.
 
 ## Before / after
 
 | Package dir | Before (npm severity counts) | After | Unique advisories before → after |
 |---|---|---|---|
 | backend/ | 18 moderate, 1 low (19) | 18 moderate (18) | 2 → 1 |
+| backend/ `--omit=dev` | 7 moderate | 7 moderate | 1 → 1 (glob, via sqlite3 → node-gyp) |
 | frontend/ | 1 low (1) | 0 | 1 → 0 |
 | e2e/ | 0 | 0 | 0 → 0 |
 | ESLint frontend/ (repo config) | 0 errors, 0 warnings | 0 errors, 0 warnings | – |
@@ -26,7 +27,7 @@ The 18 backend "moderate" entries are one advisory (glob) reported on glob and t
 
 | Severity | Location | Dependency | GHSA / CVE | CVSS | Why it remains |
 |---|---|---|---|---|---|
-| MEDIUM | backend/ (dev only) | glob 7.2.3 via jest 29.7.0 (`@jest/reporters`, `jest-config`, `jest-runtime`, `test-exclude`) | GHSA-c6wh-w8c3-cv3g / CVE-2026-144291 | 6.3 (CVSS v4.0; no v3 score) | No compatible fix (details below) |
+| MEDIUM | backend/ (test runner + sqlite3 build tooling) | glob 7.2.3 via jest 29.7.0 (`@jest/reporters`, `jest-config`, `jest-runtime`, `test-exclude`) and sqlite3's optional `node-gyp@8` | GHSA-c6wh-w8c3-cv3g / CVE-2026-144291 | 6.3 (CVSS v4.0; no v3 score) | No compatible fix (details below) |
 
 What was tried:
 
@@ -36,7 +37,8 @@ What was tried:
 4. npm's suggested fix (`jest@25.0.0`) is a semver-major downgrade and was not applied.
 
 Both overrides were reverted. Risk acceptance:
-- glob is used only by the jest test runner (devDependency). It is not in the production dependency tree and not in the Docker runtime image (`docker/Dockerfile` installs with `npm ci --only=production`).
+- glob 7.2.3 is used by the jest test runner (devDependency). It is also listed in the production lockfile tree via `sqlite3` → optional peer `node-gyp@8` → `glob`, so `npm audit --omit=dev` in backend/ still reports it (7 moderate: `sqlite3`, `node-gyp`, `cacache`, `make-fetch-happen`, `@npmcli/move-file`, `rimraf`, `glob`).
+- That production path is build-time only. `node-gyp` is an optional peer dependency, so `npm ci` does not install it (it is absent from `backend/node_modules`). It would only be used to compile sqlite3 from source when no prebuilt binary is available. It is never loaded by the running server.
 - The advisory requires an absolute `ignore` pattern combined with a `root`/`cwd` path containing braces. Jest's glob calls use repo-controlled paths and config.
 - CI's audit gates (`npm audit --audit-level=high`) pass.
 - Revisit when jest ships a release depending on glob ≥ 14.0.6.
