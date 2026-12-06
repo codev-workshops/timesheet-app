@@ -62,7 +62,13 @@ describe('WorkEntriesPage', () => {
     api.createWorkEntry.mockReset().mockResolvedValue({});
     api.updateWorkEntry.mockReset().mockResolvedValue({});
     api.deleteWorkEntry.mockReset().mockResolvedValue({});
-    api.categorizeWorkEntry.mockReset().mockResolvedValue({});
+    api.categorizeWorkEntry.mockReset().mockResolvedValue({
+      workEntry: { ...entry, category: 'planning', summary: 'Sprint planning session.' },
+      category: 'planning',
+      summary: 'Sprint planning session.',
+      source: 'llm',
+      keptExisting: false,
+    });
     confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
