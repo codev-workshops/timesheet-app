@@ -350,6 +350,21 @@ describe('WorkEntriesPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('shows no LLM-unavailable message for a blank entry, which is never sent to the LLM', async () => {
+    const blank = { ...entry, id: 22, description: '  ', category: 'other', summary: null };
+    api.getWorkEntries.mockResolvedValue({ workEntries: [entry, blank] });
+    api.categorizeWorkEntry.mockResolvedValue({
+      workEntry: blank, category: 'other', summary: null, source: 'fallback', keptExisting: true,
+    });
+    const { user } = await renderPage();
+
+    await user.click(categorizeButtons()[1]);
+
+    await waitFor(() => expect(api.categorizeWorkEntry).toHaveBeenCalledWith(22));
+    await waitFor(() => expect(api.getWorkEntries).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/LLM unavailable/)).not.toBeInTheDocument();
+  });
+
   it.each([
     { source: 'llm', keptExisting: false },
     { source: 'fallback', keptExisting: false },

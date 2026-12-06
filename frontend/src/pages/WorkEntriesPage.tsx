@@ -107,7 +107,9 @@ const WorkEntriesPage: React.FC = () => {
     mutationFn: (id: number) => apiClient.categorizeWorkEntry(id),
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ['workEntries'] });
-      if (result.source === 'fallback' && result.keptExisting) {
+      // Blank entries never call the LLM, so a fallback for them says nothing about its availability.
+      const llmWasCalled = Boolean(result.workEntry.description?.trim());
+      if (result.source === 'fallback' && result.keptExisting && llmWasCalled) {
         setInfo('LLM unavailable, kept the existing category and summary.');
       }
     },

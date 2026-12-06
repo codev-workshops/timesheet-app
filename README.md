@@ -224,7 +224,7 @@ It works with any endpoint that implements the OpenAI chat-completions schema (w
 **Fallback:** if `LLM_API_KEY` is unset, the entry has no description, or the LLM call fails (network error, timeout, non-2xx response, malformed JSON), the endpoint still returns `200` with `source: "fallback"`:
 
 - If the entry has no category yet, it saves and returns `{ "category": "other", "summary": <description>, "source": "fallback", "keptExisting": false }`.
-- If the entry is already categorized (checked when saving, so a category saved by a concurrent request also counts), nothing is overwritten: the response returns the stored `category` and `summary` with `"keptExisting": true`, and the UI shows an info message that the LLM was unavailable and the existing category was kept.
+- If the entry is already categorized (checked when saving, so a category saved by a concurrent request also counts), nothing is overwritten: the response returns the stored `category` and `summary` with `"keptExisting": true`, and the UI shows an info message that the LLM was unavailable and the existing category was kept (not for entries without a description, which are never sent to the LLM).
 
 An LLM result (`source: "llm"`, `keptExisting: false`) always replaces the stored category and summary. In every case the save only happens if the description is unchanged since categorization started; otherwise the endpoint returns `409`. The API key and model responses are never logged.
 
