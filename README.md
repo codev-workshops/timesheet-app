@@ -184,6 +184,7 @@ Frontend will be running at `http://localhost:5173`
 - `GET /api/work-entries/:id` - Get specific work entry
 - `PUT /api/work-entries/:id` - Update work entry
 - `DELETE /api/work-entries/:id` - Delete work entry
+- `POST /api/work-entries/:id/categorize` - Categorize and summarize a work entry with an LLM (see [LLM Categorization](#llm-categorization))
 
 The work-entry `date` is a calendar date in `YYYY-MM-DD` format, not a timestamp. The API rejects impossible dates and returns dates in the same format.
 
@@ -193,6 +194,34 @@ The work-entry `date` is a calendar date in `YYYY-MM-DD` format, not a timestamp
 - `GET /api/reports/export/pdf/:clientId` - Export report as PDF
 
 All authenticated endpoints require `Authorization: Bearer <token>` header.
+
+## LLM Categorization
+
+`POST /api/work-entries/:id/categorize` asks an LLM to assign one category to a work entry and write a one-sentence summary, saves both on the entry (`category` and `summary` columns, returned by the work-entry `GET` endpoints) and returns:
+
+```json
+{ "workEntry": { "id": 1, "category": "development", "summary": "Fixed the login redirect bug.", "...": "..." },
+  "category": "development", "summary": "Fixed the login redirect bug.", "source": "llm" }
+```
+
+In the UI, use the sparkle (Categorize) button in a row's Actions column; the category shows as a chip and the summary under the description.
+
+**Categories:** `development`, `meeting`, `review`, `admin`, `planning`, `support`, `research`, `other`. Any other value the model returns is stored as `other`.
+
+**Configuration** (backend environment variables):
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `LLM_API_KEY` | _(unset)_ | API key sent as `Authorization: Bearer`. When unset, no LLM call is made and every request uses the fallback. |
+| `LLM_BASE_URL` | `https://api.openai.com/v1` | Base URL of any OpenAI-compatible API; the backend calls `{LLM_BASE_URL}/chat/completions`. |
+| `LLM_MODEL` | `gpt-4o-mini` | Model name passed in the request. |
+| `LLM_TIMEOUT_MS` | `10000` | Request timeout in milliseconds. |
+
+It works with any endpoint that implements the OpenAI chat-completions schema (with `response_format: { "type": "json_object" }`), for example OpenAI, Azure OpenAI, Ollama (`LLM_BASE_URL=http://localhost:11434/v1`) or a LiteLLM proxy.
+
+**Rate limit:** 10 requests per minute per user (keyed by `x-user-email`), on top of the global per-IP limit. Extra requests get `429` with `{ "error": "Too many categorization requests: ..." }`.
+
+**Fallback:** if `LLM_API_KEY` is unset, the entry has no description, or the LLM call fails (network error, timeout, non-2xx response, malformed JSON), the endpoint still returns `200` with `{ "category": "other", "summary": <description>, "source": "fallback" }` and saves that result. The API key and model responses are never logged.
 
 ## Security Features
 

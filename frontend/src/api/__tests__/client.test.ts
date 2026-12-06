@@ -117,6 +117,7 @@ describe('apiClient', () => {
     ],
     ['updateWorkEntry', () => apiClient.updateWorkEntry(5, { hours: 3 }), 'put', ['/api/work-entries/5', { hours: 3 }]],
     ['deleteWorkEntry', () => apiClient.deleteWorkEntry(5), 'delete', ['/api/work-entries/5']],
+    ['categorizeWorkEntry', () => apiClient.categorizeWorkEntry(5), 'post', ['/api/work-entries/5/categorize']],
     ['getProjects', () => apiClient.getProjects(), 'get', ['/api/projects']],
     [
       'createProject',

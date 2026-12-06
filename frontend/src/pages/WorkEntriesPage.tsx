@@ -28,6 +28,7 @@ import {
   Add as AddIcon,
   Edit as EditIcon,
   Delete as DeleteIcon,
+  AutoAwesome as CategorizeIcon,
 } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
@@ -98,6 +99,17 @@ const WorkEntriesPage: React.FC = () => {
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
       setError(error.response?.data?.error || 'Failed to delete work entry');
+    },
+  });
+
+  const categorizeMutation = useMutation({
+    mutationFn: (id: number) => apiClient.categorizeWorkEntry(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['workEntries'] });
+    },
+    onError: (err: unknown) => {
+      const error = err as { response?: { data?: { error?: string } } };
+      setError(error.response?.data?.error || 'Failed to categorize work entry');
     },
   });
 
@@ -269,6 +281,9 @@ const WorkEntriesPage: React.FC = () => {
                           />
                         </TableCell>
                         <TableCell>
+                          {entry.category && (
+                            <Chip label={entry.category} size="small" color="secondary" sx={{ mb: 0.5 }} />
+                          )}
                           {entry.description ? (
                             <Typography variant="body2" color="text.secondary">
                               {entry.description}
@@ -276,8 +291,25 @@ const WorkEntriesPage: React.FC = () => {
                           ) : (
                             <Chip label="No description" size="small" variant="outlined" />
                           )}
+                          {entry.summary && entry.summary !== entry.description && (
+                            <Typography variant="caption" color="text.secondary" display="block" sx={{ fontStyle: 'italic' }}>
+                              {entry.summary}
+                            </Typography>
+                          )}
                         </TableCell>
                         <TableCell align="right">
+                          <IconButton
+                            onClick={() => {
+                              setError('');
+                              categorizeMutation.mutate(entry.id);
+                            }}
+                            color="secondary"
+                            size="small"
+                            aria-label="Categorize work entry"
+                            disabled={categorizeMutation.isPending && categorizeMutation.variables === entry.id}
+                          >
+                            <CategorizeIcon />
+                          </IconButton>
                           <IconButton
                             onClick={() => handleOpen(entry)}
                             color="primary"

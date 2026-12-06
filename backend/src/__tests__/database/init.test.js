@@ -178,19 +178,19 @@ describe('Database Initialization', () => {
 
       await initializeDatabase();
 
-      expect(db.exec).toHaveBeenCalledTimes(4);
+      expect(db.exec).toHaveBeenCalledTimes(5);
       expect(db.exec.mock.calls[0][0]).toContain('CREATE TABLE IF NOT EXISTS projects');
       expect(db.exec.mock.calls[0][0]).not.toContain('CREATE TABLE IF NOT EXISTS users');
       const inserts = db.run.mock.calls.filter(call => call[0].includes('INSERT INTO schema_migrations'));
       expect(inserts.map(call => call[1])).toEqual([
         [2, 'create_projects'], [3, 'add_client_department_email'], [4, 'normalize_work_entry_dates'],
-        [5, 'share_clients_across_users']
+        [5, 'share_clients_across_users'], [6, 'add_work_entry_category_summary']
       ]);
     });
 
     test('should skip migrations that are already applied', async () => {
       const db = getDatabase();
-      db.get.mockImplementationOnce((query, params, callback) => callback(null, { version: 5 }));
+      db.get.mockImplementationOnce((query, params, callback) => callback(null, { version: 6 }));
 
       await initializeDatabase();
 
@@ -269,6 +269,28 @@ describe('Database Initialization', () => {
       expect(userTableQuery).toBeDefined();
       expect(userTableQuery).toContain('email TEXT PRIMARY KEY');
       expect(userTableQuery).toContain('created_at DATETIME DEFAULT CURRENT_TIMESTAMP');
+    });
+
+    test('category/summary migration adds only missing work_entries columns', async () => {
+      const db = getDatabase();
+      db.get.mockImplementationOnce((query, params, callback) => callback(null, { version: 5 }));
+      db.all.mockImplementationOnce((query, params, callback) => callback(null, [{ name: 'category' }]));
+
+      await initializeDatabase();
+
+      expect(db.all).toHaveBeenCalledWith('PRAGMA table_info(work_entries)', [], expect.any(Function));
+      expect(db.exec).toHaveBeenCalledTimes(1);
+      expect(db.exec.mock.calls[0][0]).toBe('ALTER TABLE work_entries ADD COLUMN summary TEXT;');
+    });
+
+    test('category/summary migration is a no-op when both columns exist', async () => {
+      const db = getDatabase();
+      db.get.mockImplementationOnce((query, params, callback) => callback(null, { version: 5 }));
+      db.all.mockImplementationOnce((query, params, callback) => callback(null, [{ name: 'category' }, { name: 'summary' }]));
+
+      await initializeDatabase();
+
+      expect(db.exec.mock.calls.map(call => call[0])).toEqual(['SELECT 1;']);
     });
 
     test('client sharing migration rebuilds clients without user ownership', async () => {

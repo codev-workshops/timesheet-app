@@ -2,6 +2,7 @@ const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const normalizeWorkEntryDates = require('./normalizeWorkEntryDates');
 const shareClients = require('./shareClients');
+const addWorkEntryCategorization = require('./addWorkEntryCategorization');
 
 let db = null;
 let isClosing = false;
@@ -97,7 +98,8 @@ const migrations = [
     sql: `SELECT 1;`
   },
   normalizeWorkEntryDates,
-  shareClients
+  shareClients,
+  addWorkEntryCategorization
 ];
 
 function run(database, sql, params = []) {
