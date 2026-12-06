@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
   createWorkEntry: vi.fn(),
   updateWorkEntry: vi.fn(),
   deleteWorkEntry: vi.fn(),
+  categorizeWorkEntry: vi.fn(),
 }));
 
 vi.mock('../../api/client', () => ({ default: api, apiClient: api }));
@@ -50,6 +51,7 @@ const chooseClient = async (user: User, option: RegExp) => {
 const setDate = (value: string) => fireEvent.change(field(/^date/i), { target: { value } });
 const editButtons = () => screen.getAllByRole('button', { name: 'Edit work entry' });
 const deleteButtons = () => screen.getAllByRole('button', { name: 'Delete work entry' });
+const categorizeButtons = () => screen.getAllByRole('button', { name: 'Categorize work entry' });
 
 describe('WorkEntriesPage', () => {
   let confirm: ReturnType<typeof vi.spyOn>;
@@ -60,6 +62,7 @@ describe('WorkEntriesPage', () => {
     api.createWorkEntry.mockReset().mockResolvedValue({});
     api.updateWorkEntry.mockReset().mockResolvedValue({});
     api.deleteWorkEntry.mockReset().mockResolvedValue({});
+    api.categorizeWorkEntry.mockReset().mockResolvedValue({});
     confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
@@ -297,5 +300,48 @@ describe('WorkEntriesPage', () => {
     expect(await screen.findByText(message)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /close/i }));
     expect(screen.queryByText(message)).not.toBeInTheDocument();
+  });
+
+  it('shows the stored category and summary for categorized entries', async () => {
+    api.getWorkEntries.mockResolvedValue({
+      workEntries: [{ ...entry, category: 'planning', summary: 'Sprint planning session.' }],
+    });
+    await renderPage();
+
+    expect(screen.getByText('planning')).toBeInTheDocument();
+    expect(screen.getByText('Sprint planning session.')).toBeInTheDocument();
+  });
+
+  it('does not repeat a fallback summary that equals the description', async () => {
+    api.getWorkEntries.mockResolvedValue({ workEntries: [{ ...entry, category: 'other', summary: 'Planning' }] });
+    await renderPage();
+
+    expect(screen.getAllByText('Planning')).toHaveLength(1);
+    expect(screen.getByText('other')).toBeInTheDocument();
+  });
+
+  it('categorizes an entry and refetches the list', async () => {
+    const { user } = await renderPage();
+    api.getWorkEntries.mockResolvedValue({
+      workEntries: [{ ...entry, category: 'planning', summary: 'Sprint planning session.' }],
+    });
+
+    await user.click(categorizeButtons()[0]);
+
+    await waitFor(() => expect(api.categorizeWorkEntry).toHaveBeenCalledWith(20));
+    expect(await screen.findByText('Sprint planning session.')).toBeInTheDocument();
+  });
+
+  it.each([
+    [apiError('Too many categorization requests: limit is 10 per minute, please try again shortly'),
+      'Too many categorization requests: limit is 10 per minute, please try again shortly'],
+    [new Error('network'), 'Failed to categorize work entry'],
+  ])('shows categorize errors including rate limiting (%#)', async (error, message) => {
+    api.categorizeWorkEntry.mockRejectedValue(error);
+    const { user } = await renderPage();
+
+    await user.click(categorizeButtons()[0]);
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
   });
 });

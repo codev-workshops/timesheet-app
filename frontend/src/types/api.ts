@@ -20,9 +20,18 @@ export interface WorkEntry {
   hours: number;
   description: string | null;
   date: string;
+  category?: string | null;
+  summary?: string | null;
   created_at: string;
   updated_at: string;
   client_name?: string;
+}
+
+export interface CategorizeWorkEntryResponse {
+  workEntry: WorkEntry;
+  category: string;
+  summary: string | null;
+  source: 'llm' | 'fallback';
 }
 
 export interface WorkEntryWithClient extends WorkEntry {

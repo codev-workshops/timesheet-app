@@ -1,9 +1,10 @@
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
-import type { CreateProjectRequest, Project, UpdateProjectRequest } from '../types/api';
+import type { CategorizeWorkEntryResponse, CreateProjectRequest, Project, UpdateProjectRequest } from '../types/api';
 
 // Use empty string to make requests relative to the current origin
 // Vite proxy will forward /api requests to the backend
 const API_BASE_URL = '';
+const CATEGORIZE_TIMEOUT_MS = 30_000;
 
 class ApiClient {
   private client: AxiosInstance;
@@ -118,6 +119,12 @@ class ApiClient {
 
   async deleteWorkEntry(id: number) {
     const response = await this.client.delete(`/api/work-entries/${id}`);
+    return response.data;
+  }
+
+  async categorizeWorkEntry(id: number): Promise<CategorizeWorkEntryResponse> {
+    // The backend may wait LLM_TIMEOUT_MS (default 10s) for the model, so allow longer than the default timeout.
+    const response = await this.client.post(`/api/work-entries/${id}/categorize`, undefined, { timeout: CATEGORIZE_TIMEOUT_MS });
     return response.data;
   }
 

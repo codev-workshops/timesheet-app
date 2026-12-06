@@ -1,13 +1,28 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const { getDatabase } = require('../database/init');
 const { workEntryDateColumn } = require('../database/workEntryDate');
 const { authenticateUser } = require('../middleware/auth');
 const { workEntrySchema, updateWorkEntrySchema, duplicateWorkEntrySchema } = require('../validation/schemas');
+const { categorizeEntry } = require('../services/llmCategorizer');
 
 const router = express.Router();
 
 // All routes require authentication
 router.use(authenticateUser);
+
+const workEntryColumns = `we.id, we.client_id, we.hours, we.description, ${workEntryDateColumn},
+       we.category, we.summary, we.created_at, we.updated_at, c.name as client_name`;
+
+// Per-user limit on LLM calls; keyed by req.userEmail, so it must run after authenticateUser
+const categorizeLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 10,
+  keyGenerator: (req) => req.userEmail,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many categorization requests: limit is 10 per minute, please try again shortly' }
+});
 
 // Get all work entries for authenticated user (with optional client filter)
 router.get('/', (req, res) => {
@@ -16,7 +31,7 @@ router.get('/', (req, res) => {
   
   let query = `
     SELECT we.id, we.client_id, we.hours, we.description, ${workEntryDateColumn},
-           we.created_at, we.updated_at, c.name as client_name
+           we.category, we.summary, we.created_at, we.updated_at, c.name as client_name
     FROM work_entries we
     JOIN clients c ON we.client_id = c.id
     WHERE we.user_email = ?
@@ -57,7 +72,7 @@ router.get('/:id', (req, res) => {
   
   db.get(
     `SELECT we.id, we.client_id, we.hours, we.description, ${workEntryDateColumn},
-            we.created_at, we.updated_at, c.name as client_name
+            we.category, we.summary, we.created_at, we.updated_at, c.name as client_name
      FROM work_entries we
      JOIN clients c ON we.client_id = c.id
      WHERE we.id = ? AND we.user_email = ?`,
@@ -126,7 +141,7 @@ router.post('/', (req, res, next) => {
             // Return the created work entry with client name
             db.get(
               `SELECT we.id, we.client_id, we.hours, we.description, ${workEntryDateColumn},
-                      we.created_at, we.updated_at, c.name as client_name
+                      we.category, we.summary, we.created_at, we.updated_at, c.name as client_name
                FROM work_entries we
                JOIN clients c ON we.client_id = c.id
                WHERE we.id = ? AND we.user_email = ?`,
@@ -223,7 +238,7 @@ router.post('/:id/duplicate', (req, res, next) => {
               // Return the duplicated work entry with client name
               db.get(
                 `SELECT we.id, we.client_id, we.hours, we.description, ${workEntryDateColumn},
-                        we.created_at, we.updated_at, c.name as client_name
+                        we.category, we.summary, we.created_at, we.updated_at, c.name as client_name
                  FROM work_entries we
                  JOIN clients c ON we.client_id = c.id
                  WHERE we.id = ? AND we.user_email = ?`,
@@ -244,6 +259,96 @@ router.post('/:id/duplicate', (req, res, next) => {
           );
         }
       );
+    }
+  );
+});
+
+// Categorize and summarize a work entry with the configured LLM (falls back when unavailable)
+router.post('/:id/categorize', categorizeLimiter, (req, res, next) => {
+  const workEntryId = Number.parseInt(req.params.id);
+
+  if (Number.isNaN(workEntryId)) {
+    return res.status(400).json({ error: 'Invalid work entry ID' });
+  }
+
+  const db = getDatabase();
+
+  db.get(
+    `SELECT ${workEntryColumns}
+     FROM work_entries we
+     JOIN clients c ON we.client_id = c.id
+     WHERE we.id = ? AND we.user_email = ?`,
+    [workEntryId, req.userEmail],
+    (err, entry) => {
+      if (err) {
+        console.error('Database error:', err);
+        return res.status(500).json({ error: 'Internal server error' });
+      }
+
+      if (!entry) {
+        return res.status(404).json({ error: 'Work entry not found' });
+      }
+
+      const hasDescription = typeof entry.description === 'string' && entry.description.trim() !== '';
+      const categorization = hasDescription
+        ? categorizeEntry({
+          description: entry.description,
+          clientName: entry.client_name,
+          hours: entry.hours,
+          date: entry.date
+        })
+        : Promise.resolve({ category: 'other', summary: entry.description ?? null, source: 'fallback' });
+
+      categorization
+        .then(({ category, summary, source }) => {
+          // Only save if the description is unchanged since it was sent to the LLM.
+          db.run(
+            'UPDATE work_entries SET category = ?, summary = ? WHERE id = ? AND user_email = ? AND description IS ?',
+            [category, summary, workEntryId, req.userEmail, entry.description],
+            function(err) {
+              if (err) {
+                console.error('Database error:', err);
+                return res.status(500).json({ error: 'Failed to save categorization' });
+              }
+
+              if (this.changes === 0) {
+                return db.get(
+                  'SELECT id FROM work_entries WHERE id = ? AND user_email = ?',
+                  [workEntryId, req.userEmail],
+                  (err, current) => {
+                    if (err) {
+                      console.error('Database error:', err);
+                      return res.status(500).json({ error: 'Failed to save categorization' });
+                    }
+                    if (!current) {
+                      return res.status(404).json({ error: 'Work entry not found' });
+                    }
+                    res.status(409).json({
+                      error: 'Work entry was edited during categorization; please categorize it again'
+                    });
+                  }
+                );
+              }
+
+              db.get(
+                `SELECT ${workEntryColumns}
+                 FROM work_entries we
+                 JOIN clients c ON we.client_id = c.id
+                 WHERE we.id = ? AND we.user_email = ?`,
+                [workEntryId, req.userEmail],
+                (err, row) => {
+                  if (err) {
+                    console.error('Database error:', err);
+                    return res.status(500).json({ error: 'Work entry categorized but failed to retrieve' });
+                  }
+
+                  res.json({ workEntry: row, category, summary, source });
+                }
+              );
+            }
+          );
+        })
+        .catch(next);
     }
   );
 });
@@ -320,8 +425,13 @@ router.put('/:id', (req, res, next) => {
           }
 
           if (value.description !== undefined) {
-            updates.push('description = ?');
-            values.push(value.description || null);
+            // A changed description invalidates its categorization (RHS sees the old row).
+            updates.push(
+              'category = CASE WHEN description IS ? THEN category ELSE NULL END',
+              'summary = CASE WHEN description IS ? THEN summary ELSE NULL END',
+              'description = ?'
+            );
+            values.push(value.description || null, value.description || null, value.description || null);
           }
 
           if (value.date !== undefined) {
@@ -353,7 +463,7 @@ router.put('/:id', (req, res, next) => {
             // Return updated work entry with client name
             db.get(
               `SELECT we.id, we.client_id, we.hours, we.description, ${workEntryDateColumn},
-                      we.created_at, we.updated_at, c.name as client_name
+                      we.category, we.summary, we.created_at, we.updated_at, c.name as client_name
                FROM work_entries we
                JOIN clients c ON we.client_id = c.id
                WHERE we.id = ? AND we.user_email = ?`,
