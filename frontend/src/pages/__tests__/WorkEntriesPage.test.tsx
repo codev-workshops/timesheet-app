@@ -62,7 +62,13 @@ describe('WorkEntriesPage', () => {
     api.createWorkEntry.mockReset().mockResolvedValue({});
     api.updateWorkEntry.mockReset().mockResolvedValue({});
     api.deleteWorkEntry.mockReset().mockResolvedValue({});
-    api.categorizeWorkEntry.mockReset().mockResolvedValue({});
+    api.categorizeWorkEntry.mockReset().mockResolvedValue({
+      workEntry: { ...entry, category: 'planning', summary: 'Sprint planning session.' },
+      category: 'planning',
+      summary: 'Sprint planning session.',
+      source: 'llm',
+      keptExisting: false,
+    });
     confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
@@ -330,6 +336,55 @@ describe('WorkEntriesPage', () => {
 
     await waitFor(() => expect(api.categorizeWorkEntry).toHaveBeenCalledWith(20));
     expect(await screen.findByText('Sprint planning session.')).toBeInTheDocument();
+  });
+
+  it('tells the user when the LLM was unavailable and the existing category was kept', async () => {
+    const categorized = { ...entry, category: 'planning', summary: 'Sprint planning session.' };
+    api.getWorkEntries.mockResolvedValue({ workEntries: [categorized] });
+    api.categorizeWorkEntry.mockResolvedValue({
+      workEntry: categorized, category: 'planning', summary: 'Sprint planning session.', source: 'fallback', keptExisting: true,
+    });
+    const { user } = await renderPage();
+
+    await user.click(categorizeButtons()[0]);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('LLM unavailable, kept the existing category and summary.');
+    expect(alert).toHaveClass('MuiAlert-standardInfo');
+    expect(screen.getByText('planning')).toBeInTheDocument();
+    await user.click(within(alert).getByRole('button', { name: /close/i }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows no LLM-unavailable message for a blank entry, which is never sent to the LLM', async () => {
+    const blank = { ...entry, id: 22, description: '  ', category: 'other', summary: null };
+    api.getWorkEntries.mockResolvedValue({ workEntries: [entry, blank] });
+    api.categorizeWorkEntry.mockResolvedValue({
+      workEntry: blank, category: 'other', summary: null, source: 'fallback', keptExisting: true,
+    });
+    const { user } = await renderPage();
+
+    await user.click(categorizeButtons()[1]);
+
+    await waitFor(() => expect(api.categorizeWorkEntry).toHaveBeenCalledWith(22));
+    await waitFor(() => expect(api.getWorkEntries).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/LLM unavailable/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { source: 'llm', keptExisting: false },
+    { source: 'fallback', keptExisting: false },
+  ])('shows no LLM-unavailable message when the result was saved ($source)', async ({ source, keptExisting }) => {
+    api.categorizeWorkEntry.mockResolvedValue({
+      workEntry: { ...entry, category: 'other', summary: 'Planning' }, category: 'other', summary: 'Planning', source, keptExisting,
+    });
+    const { user } = await renderPage();
+
+    await user.click(categorizeButtons()[0]);
+
+    await waitFor(() => expect(api.categorizeWorkEntry).toHaveBeenCalledWith(20));
+    await waitFor(() => expect(api.getWorkEntries).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/LLM unavailable/)).not.toBeInTheDocument();
   });
 
   it.each([

@@ -15,7 +15,9 @@ app.use('/api/clients', clientRoutes);
 app.use('/api/work-entries', workEntryRoutes);
 app.use(errorHandler);
 
-const userEmail = 'categorize-sqlite@example.com';
+// A fresh user per test keeps the per-user categorize rate limiter (10/min) from carrying over
+let userCounter = 0;
+let userEmail;
 const as = req => req.set('x-user-email', userEmail);
 
 function storedEntry(id) {
@@ -32,6 +34,7 @@ describe('work-entry categorization with SQLite', () => {
   let entryId;
 
   beforeEach(async () => {
+    userEmail = `categorize-sqlite-${++userCounter}@example.com`;
     await initializeDatabase();
     const client = await as(request(app).post('/api/clients')).send({ name: 'Categorize client' }).expect(201);
     const entry = await as(request(app).post('/api/work-entries'))
@@ -68,5 +71,87 @@ describe('work-entry categorization with SQLite', () => {
 
     expect(response.status).toBe(409);
     expect(await storedEntry(entryId)).toEqual({ description: 'Edited meanwhile', category: null, summary: null });
+  });
+
+  describe('when the LLM is unavailable', () => {
+    const fallback = { category: 'other', summary: 'Fixed login bug', source: 'fallback' };
+    const categorize = () => as(request(app).post(`/api/work-entries/${entryId}/categorize`));
+
+    it('saves the fallback on an uncategorized entry', async () => {
+      categorizeEntry.mockResolvedValue(fallback);
+
+      const response = await categorize().expect(200);
+
+      expect(response.body).toMatchObject({ category: 'other', summary: 'Fixed login bug', source: 'fallback', keptExisting: false });
+      expect(await storedEntry(entryId)).toEqual({ description: 'Fixed login bug', category: 'other', summary: 'Fixed login bug' });
+    });
+
+    it('keeps an existing category instead of overwriting it with the fallback', async () => {
+      await categorize().expect(200);
+      categorizeEntry.mockResolvedValue(fallback);
+
+      const response = await categorize().expect(200);
+
+      expect(response.body).toMatchObject({
+        category: 'development',
+        summary: 'Fixed a login bug.',
+        source: 'fallback',
+        keptExisting: true,
+        workEntry: { id: entryId, category: 'development', summary: 'Fixed a login bug.' }
+      });
+      expect(await storedEntry(entryId)).toEqual({
+        description: 'Fixed login bug', category: 'development', summary: 'Fixed a login bug.'
+      });
+    });
+
+    it('keeps a category saved by a concurrent request while the LLM call was in flight', async () => {
+      categorizeEntry.mockImplementation(async () => {
+        await new Promise((resolve, reject) => getDatabase().run(
+          'UPDATE work_entries SET category = ?, summary = ? WHERE id = ? AND user_email = ?',
+          ['meeting', 'Concurrent summary.', entryId, userEmail],
+          err => (err ? reject(err) : resolve())
+        ));
+        return fallback;
+      });
+
+      const response = await categorize().expect(200);
+
+      expect(response.body).toMatchObject({ category: 'meeting', source: 'fallback', keptExisting: true });
+      expect(await storedEntry(entryId)).toEqual({
+        description: 'Fixed login bug', category: 'meeting', summary: 'Concurrent summary.'
+      });
+    });
+
+    it('lets a later LLM result overwrite a stored fallback', async () => {
+      categorizeEntry.mockResolvedValueOnce(fallback);
+      await categorize().expect(200);
+
+      const response = await categorize().expect(200);
+
+      expect(response.body).toMatchObject({ category: 'development', source: 'llm', keptExisting: false });
+      expect(await storedEntry(entryId)).toEqual({
+        description: 'Fixed login bug', category: 'development', summary: 'Fixed a login bug.'
+      });
+    });
+
+    it('returns 409 and stores nothing when the description is edited during a fallback', async () => {
+      await categorize().expect(200);
+      categorizeEntry.mockImplementation(async () => {
+        await as(request(app).put(`/api/work-entries/${entryId}`)).send({ description: 'Edited meanwhile' }).expect(200);
+        return fallback;
+      });
+
+      await categorize().expect(409);
+      expect(await storedEntry(entryId)).toEqual({ description: 'Edited meanwhile', category: null, summary: null });
+    });
+
+    it('returns 404 when the entry is deleted during a fallback', async () => {
+      categorizeEntry.mockImplementation(async () => {
+        await as(request(app).delete(`/api/work-entries/${entryId}`)).expect(200);
+        return fallback;
+      });
+
+      await categorize().expect(404);
+    });
   });
 });

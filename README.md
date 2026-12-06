@@ -201,7 +201,7 @@ All authenticated endpoints require `Authorization: Bearer <token>` header.
 
 ```json
 { "workEntry": { "id": 1, "category": "development", "summary": "Fixed the login redirect bug.", "...": "..." },
-  "category": "development", "summary": "Fixed the login redirect bug.", "source": "llm" }
+  "category": "development", "summary": "Fixed the login redirect bug.", "source": "llm", "keptExisting": false }
 ```
 
 In the UI, use the sparkle (Categorize) button in a row's Actions column; the category shows as a chip and the summary under the description.
@@ -221,7 +221,12 @@ It works with any endpoint that implements the OpenAI chat-completions schema (w
 
 **Rate limit:** 10 requests per minute per user (keyed by `x-user-email`), on top of the global per-IP limit. Extra requests get `429` with `{ "error": "Too many categorization requests: ..." }`.
 
-**Fallback:** if `LLM_API_KEY` is unset, the entry has no description, or the LLM call fails (network error, timeout, non-2xx response, malformed JSON), the endpoint still returns `200` with `{ "category": "other", "summary": <description>, "source": "fallback" }` and saves that result. The API key and model responses are never logged.
+**Fallback:** if `LLM_API_KEY` is unset, the entry has no description, or the LLM call fails (network error, timeout, non-2xx response, malformed JSON), the endpoint still returns `200` with `source: "fallback"`:
+
+- If the entry has no category yet, it saves and returns `{ "category": "other", "summary": <description>, "source": "fallback", "keptExisting": false }`.
+- If the entry is already categorized (checked when saving, so a category saved by a concurrent request also counts), nothing is overwritten: the response returns the stored `category` and `summary` with `"keptExisting": true`, and the UI shows an info message that the LLM was unavailable and the existing category was kept (not for entries without a description, which are never sent to the LLM).
+
+An LLM result (`source: "llm"`, `keptExisting: false`) always replaces the stored category and summary. In every case the save only happens if the description is unchanged since categorization started; otherwise the endpoint returns `409`. The API key and model responses are never logged.
 
 ## Security Features
 
