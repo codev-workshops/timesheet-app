@@ -102,6 +102,14 @@ describe('llmCategorizer.categorizeEntry', () => {
     await expect(categorizeEntry(entry)).resolves.toEqual({ category: 'other', summary: 'Fixed login bug', source: 'fallback' });
   });
 
+  test('cancels the unread body of a non-2xx response', async () => {
+    const cancel = jest.fn().mockResolvedValue();
+    global.fetch.mockResolvedValue({ ok: false, status: 503, body: { cancel } });
+
+    await expect(categorizeEntry(entry)).resolves.toMatchObject({ source: 'fallback' });
+    expect(cancel).toHaveBeenCalled();
+  });
+
   test('does not log any part of a malformed model response', async () => {
     global.fetch.mockResolvedValue(llmResponse('secret-model-output {'));
 

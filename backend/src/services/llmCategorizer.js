@@ -77,6 +77,8 @@ async function categorizeEntry({ description, clientName, hours, date }) {
     });
 
     if (!response.ok) {
+      // Release the connection: an unread body keeps it busy.
+      await response.body?.cancel().catch(() => {});
       throw new Error(`LLM request failed with HTTP ${response.status}`);
     }
 
