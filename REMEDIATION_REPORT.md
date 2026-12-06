@@ -2,7 +2,7 @@
 
 Scans run 2026-12-06 under Node 20.20.2 / npm 10.8.2 with `npm audit --json --package-lock-only` (backend/, frontend/, e2e/) and `npx eslint . --format json` (frontend/; backend/ has no ESLint config). See `SECURITY_BACKLOG.md` for the cross-repo backlog.
 
-There were **no CRITICAL or HIGH findings**. This PR fixes the LOW finding and documents the remaining MEDIUM finding (glob, test runner and build-time tooling only) as an accepted risk.
+There were **no CRITICAL or HIGH findings**. This PR fixes the LOW finding and documents the remaining MEDIUM finding (glob, used only by the test runner and by sqlite3's build tooling; installed in production but never loaded at runtime) as an accepted risk.
 
 ## Before / after
 
@@ -38,7 +38,8 @@ What was tried:
 
 Both overrides were reverted. Risk acceptance:
 - glob 7.2.3 is used by the jest test runner (devDependency). It is also listed in the production lockfile tree via `sqlite3` → optional peer `node-gyp@8` → `glob`, so `npm audit --omit=dev` in backend/ still reports it (7 moderate: `sqlite3`, `node-gyp`, `cacache`, `make-fetch-happen`, `@npmcli/move-file`, `rimraf`, `glob`).
-- That production path is build-time only. `node-gyp` is an optional peer dependency, so `npm ci` does not install it (it is absent from `backend/node_modules`). It would only be used to compile sqlite3 from source when no prebuilt binary is available. It is never loaded by the running server.
+- glob is installed in production as a build-time-only dependency. npm installs optional dependencies by default, so `npm ci --omit=dev` (and the Dockerfile's `npm ci --only=production`) installs `node-gyp@8.4.1` and `glob@7.2.3` (`npm ls glob --omit=dev`: `sqlite3` → `node-gyp` → `glob`). node-gyp is only invoked to compile sqlite3 from source when no prebuilt binary is available; glob is never `require()`'d by the server at runtime.
+- Option, not applied: `npm ci --omit=dev --omit=optional` skips node-gyp and glob entirely. Verified locally under Node 20.20.2 on Linux x64 (glibc) and in the `node:20-alpine` image used by the Dockerfile: sqlite3 5.1.7 installs its prebuilt `node_sqlite3.node` and opens/queries a `:memory:` database. This needs install scripts enabled (no `--ignore-scripts`) and network access to sqlite3's prebuilt-binary download.
 - The advisory requires an absolute `ignore` pattern combined with a `root`/`cwd` path containing braces. Jest's glob calls use repo-controlled paths and config.
 - CI's audit gates (`npm audit --audit-level=high`) pass.
 - Revisit when jest ships a release depending on glob ≥ 14.0.6.
