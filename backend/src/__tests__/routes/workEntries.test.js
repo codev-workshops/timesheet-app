@@ -553,6 +553,11 @@ describe('Work Entry Routes', () => {
         .send({ description: 'New description' });
 
       expect(response.status).toBe(200);
+      expect(mockDb.run).toHaveBeenCalledWith(
+        expect.stringContaining('category = CASE WHEN description IS ? THEN category ELSE NULL END'),
+        ['New description', 'New description', 'New description', 1, 'test@example.com'],
+        expect.any(Function)
+      );
     });
 
     test('should update description to null when empty string provided', async () => {

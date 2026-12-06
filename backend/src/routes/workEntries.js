@@ -409,8 +409,13 @@ router.put('/:id', (req, res, next) => {
           }
 
           if (value.description !== undefined) {
-            updates.push('description = ?');
-            values.push(value.description || null);
+            // A changed description invalidates its categorization (RHS sees the old row).
+            updates.push(
+              'category = CASE WHEN description IS ? THEN category ELSE NULL END',
+              'summary = CASE WHEN description IS ? THEN summary ELSE NULL END',
+              'description = ?'
+            );
+            values.push(value.description || null, value.description || null, value.description || null);
           }
 
           if (value.date !== undefined) {
