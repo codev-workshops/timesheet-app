@@ -300,4 +300,40 @@ describe('migrateSchema', () => {
     const newWork = await run(db, `INSERT INTO work_entries (client_id, user_email, hours, date) VALUES (?, 'ellen@example.com', 2, '2023-04-02')`, [newClient.lastID]);
     expect(newWork.lastID).toBe(workId + 1);
   });
+
+  test('creates users table with name, role, and weekly_capacity_hours on empty database', async () => {
+    await migrateSchema(db);
+
+    const usersColumns = (await all(db, `PRAGMA table_info(users)`)).map(c => c.name);
+    expect(usersColumns).toEqual(['email', 'name', 'role', 'weekly_capacity_hours', 'created_at']);
+
+    await run(db, `INSERT INTO users (email) VALUES ('newuser@example.com')`);
+    const user = await get(db, `SELECT * FROM users WHERE email = 'newuser@example.com'`);
+    expect(user.name).toBeNull();
+    expect(user.role).toBe('member');
+    expect(user.weekly_capacity_hours).toBe(40);
+
+    await expect(
+      run(db, `INSERT INTO users (email, role) VALUES ('bad@example.com', 'admin')`)
+    ).rejects.toThrow(/CHECK constraint failed/);
+  });
+
+  test('migrates legacy users table lacking name, role, and weekly_capacity_hours', async () => {
+    await run(db, `CREATE TABLE users (
+      email TEXT PRIMARY KEY,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`);
+    await run(db, `INSERT INTO users (email) VALUES ('legacy@example.com')`);
+
+    await migrateSchema(db);
+
+    const usersColumns = (await all(db, `PRAGMA table_info(users)`)).map(c => c.name);
+    expect(usersColumns).toEqual(['email', 'name', 'role', 'weekly_capacity_hours', 'created_at']);
+
+    const user = await get(db, `SELECT * FROM users WHERE email = 'legacy@example.com'`);
+    expect(user.email).toBe('legacy@example.com');
+    expect(user.name).toBeNull();
+    expect(user.role).toBe('member');
+    expect(user.weekly_capacity_hours).toBe(40);
+  });
 });

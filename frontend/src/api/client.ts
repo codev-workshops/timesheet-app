@@ -1,4 +1,5 @@
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
+import { type TeamWorkloadReport } from '../types/api';
 
 // Use empty string to make requests relative to the current origin
 // Vite proxy will forward /api requests to the backend
@@ -116,6 +117,21 @@ class ApiClient {
   // Report endpoints
   async getClientReport(clientId: number) {
     const response = await this.client.get(`/api/reports/client/${clientId}`);
+    return response.data;
+  }
+
+  async getTeamWorkload(
+    start?: string,
+    end?: string,
+    overloadThreshold?: number
+  ): Promise<TeamWorkloadReport> {
+    const params: Record<string, string | number | undefined> = { start, end };
+    if (overloadThreshold !== undefined) {
+      params.overloadThreshold = overloadThreshold;
+    }
+    const response = await this.client.get<TeamWorkloadReport>('/api/reports/team-workload', {
+      params,
+    });
     return response.data;
   }
 
