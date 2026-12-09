@@ -47,11 +47,18 @@ interface ProjectFormData {
   status: ProjectStatus;
 }
 
+const getLocalDateString = (date: Date = new Date()): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 const getInitialFormData = (): ProjectFormData => ({
   name: '',
   description: '',
   clientId: 0,
-  startDate: new Date().toISOString().split('T')[0],
+  startDate: getLocalDateString(),
   status: 'active',
 });
 
@@ -170,7 +177,7 @@ export const ProjectsPage: React.FC = () => {
 
     const payload: CreateProjectRequest = {
       name: formData.name,
-      description: formData.description || undefined,
+      description: formData.description || (editingProject ? '' : undefined),
       clientId: formData.clientId,
       startDate: formData.startDate,
       status: formData.status,
@@ -248,7 +255,7 @@ export const ProjectsPage: React.FC = () => {
                     </TableCell>
                     <TableCell>
                       <Typography variant="body2" color="text.secondary">
-                        {new Date(project.start_date).toLocaleDateString()}
+                        {new Date(project.start_date).toLocaleDateString(undefined, { timeZone: 'UTC' })}
                       </Typography>
                     </TableCell>
                     <TableCell>

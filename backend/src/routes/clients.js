@@ -195,6 +195,9 @@ router.delete('/', (req, res) => {
     [req.userEmail],
     function(err) {
       if (err) {
+        if ((err.code && err.code.startsWith('SQLITE_CONSTRAINT')) || (err.message && err.message.includes('SQLITE_CONSTRAINT'))) {
+          return res.status(409).json({ error: 'Cannot delete clients with existing projects' });
+        }
         console.error('Database error:', err);
         return res.status(500).json({ error: 'Failed to delete clients' });
       }
@@ -231,12 +234,15 @@ router.delete('/:id', (req, res) => {
         return res.status(404).json({ error: 'Client not found' });
       }
       
-      // Delete client (work entries will be deleted due to CASCADE)
+      // Delete client (work entries will be deleted due to CASCADE; projects use RESTRICT)
       db.run(
         'DELETE FROM clients WHERE id = ? AND user_email = ?',
         [clientId, req.userEmail],
         function(err) {
           if (err) {
+            if ((err.code && err.code.startsWith('SQLITE_CONSTRAINT')) || (err.message && err.message.includes('SQLITE_CONSTRAINT'))) {
+              return res.status(409).json({ error: 'Cannot delete client with existing projects' });
+            }
             console.error('Database error:', err);
             return res.status(500).json({ error: 'Failed to delete client' });
           }

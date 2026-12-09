@@ -310,6 +310,36 @@ describe('Client Routes', () => {
       expect(response.body).toEqual({ error: 'Invalid client ID' });
     });
 
+    test('should return 409 when client delete is blocked by existing projects', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, { id: 1 });
+      });
+
+      mockDb.run.mockImplementation((query, params, callback) => {
+        const err = new Error('SQLITE_CONSTRAINT: FOREIGN KEY constraint failed');
+        err.code = 'SQLITE_CONSTRAINT';
+        callback(err);
+      });
+
+      const response = await request(app).delete('/api/clients/1');
+
+      expect(response.status).toBe(409);
+      expect(response.body).toEqual({ error: 'Cannot delete client with existing projects' });
+    });
+
+    test('should return 409 when delete all clients is blocked by existing projects', async () => {
+      mockDb.run.mockImplementation((query, params, callback) => {
+        const err = new Error('SQLITE_CONSTRAINT: FOREIGN KEY constraint failed');
+        err.code = 'SQLITE_CONSTRAINT';
+        callback(err);
+      });
+
+      const response = await request(app).delete('/api/clients');
+
+      expect(response.status).toBe(409);
+      expect(response.body).toEqual({ error: 'Cannot delete clients with existing projects' });
+    });
+
     test('should handle database delete error', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(null, { id: 1 });
