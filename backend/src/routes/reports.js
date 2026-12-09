@@ -108,11 +108,6 @@ router.get('/team-workload', requireManager, (req, res, next) => {
     ({ start, end } = getCurrentIsoWeekRange());
   }
 
-  const defaultCapacityHours = parsePositiveEnvNumber(
-    process.env.DEFAULT_WEEKLY_CAPACITY_HOURS,
-    40,
-    168
-  );
   const envOverloadThreshold = parsePositiveEnvNumber(
     process.env.OVERLOAD_THRESHOLD_HOURS,
     null,
@@ -153,7 +148,7 @@ router.get('/team-workload', requireManager, (req, res, next) => {
           acc.set(row.email, {
             email: row.email,
             name: row.name ?? null,
-            capacityHours: Number(row.weekly_capacity_hours ?? defaultCapacityHours),
+            capacityHours: Number(row.weekly_capacity_hours ?? 40),
             totalHours: 0,
             entryCount: 0,
             byClientMap: new Map(),
