@@ -3,7 +3,8 @@ const {
   workEntrySchema,
   updateWorkEntrySchema,
   updateClientSchema,
-  emailSchema
+  emailSchema,
+  teamWorkloadQuerySchema
 } = require('../../validation/schemas');
 
 describe('Validation Schemas', () => {
@@ -338,6 +339,51 @@ describe('Validation Schemas', () => {
 
       const { error } = emailSchema.validate(data);
       expect(error).toBeUndefined();
+    });
+  });
+
+  describe('teamWorkloadQuerySchema', () => {
+    test('should validate valid ISO date range', () => {
+      const { error } = teamWorkloadQuerySchema.validate({
+        start: '2026-01-05',
+        end: '2026-01-11'
+      });
+      expect(error).toBeUndefined();
+    });
+
+    test('should allow start and end to be the same date', () => {
+      const { error } = teamWorkloadQuerySchema.validate({
+        start: '2026-01-05',
+        end: '2026-01-05'
+      });
+      expect(error).toBeUndefined();
+    });
+
+    test('should allow both start and end to be omitted', () => {
+      const { error } = teamWorkloadQuerySchema.validate({});
+      expect(error).toBeUndefined();
+    });
+
+    test('should allow only start or only end to be provided', () => {
+      expect(teamWorkloadQuerySchema.validate({ start: '2026-01-05' }).error).toBeUndefined();
+      expect(teamWorkloadQuerySchema.validate({ end: '2026-01-11' }).error).toBeUndefined();
+    });
+
+    test('should reject end date earlier than start date', () => {
+      const { error } = teamWorkloadQuerySchema.validate({
+        start: '2026-01-11',
+        end: '2026-01-05'
+      });
+      expect(error).toBeDefined();
+    });
+
+    test('should reject non-ISO dates', () => {
+      expect(
+        teamWorkloadQuerySchema.validate({ start: '01/05/2026', end: '2026-01-11' }).error
+      ).toBeDefined();
+      expect(
+        teamWorkloadQuerySchema.validate({ start: '2026-01-05', end: 'not-a-date' }).error
+      ).toBeDefined();
     });
   });
 });

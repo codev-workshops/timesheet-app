@@ -35,6 +35,41 @@ export interface ClientReport {
   entryCount: number;
 }
 
+export type WorkloadStatus = 'overloaded' | 'high' | 'normal' | 'underutilized';
+
+export interface MemberWorkload {
+  email: string;
+  name: string | null;
+  capacityHours: number;
+  totalHours: number;
+  entryCount: number;
+  utilizationPct: number;
+  status: WorkloadStatus;
+  byClient: Array<{
+    clientId: number;
+    clientName: string;
+    hours: number;
+  }>;
+  byDay: Array<{
+    date: string;
+    hours: number;
+  }>;
+}
+
+export interface TeamWorkloadReport {
+  period: {
+    start: string;
+    end: string;
+  };
+  members: MemberWorkload[];
+  teamTotals: {
+    memberCount: number;
+    totalHours: number;
+    avgUtilizationPct: number;
+    overloadedCount: number;
+  };
+}
+
 export interface CreateClientRequest {
   name: string;
   description?: string;

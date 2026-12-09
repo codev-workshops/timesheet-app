@@ -32,10 +32,20 @@ const emailSchema = Joi.object({
   email: Joi.string().email().required()
 });
 
+const teamWorkloadQuerySchema = Joi.object({
+  start: Joi.date().iso().optional(),
+  end: Joi.date().iso().when('start', {
+    is: Joi.exist(),
+    then: Joi.date().iso().min(Joi.ref('start')),
+    otherwise: Joi.date().iso()
+  }).optional()
+});
+
 module.exports = {
   clientSchema,
   workEntrySchema,
   updateWorkEntrySchema,
   updateClientSchema,
-  emailSchema
+  emailSchema,
+  teamWorkloadQuerySchema
 };

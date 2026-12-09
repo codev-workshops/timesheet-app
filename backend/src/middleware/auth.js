@@ -41,6 +41,26 @@ function authenticateUser(req, res, next) {
   });
 }
 
+// NOTE: x-user-email is self-asserted by the client; real authentication
+// (e.g., signed JWT or session auth) is needed before production use.
+function requireManager(req, res, next) {
+  const db = getDatabase();
+
+  db.get('SELECT role FROM users WHERE email = ?', [req.userEmail], (err, row) => {
+    if (err) {
+      console.error('Database error:', err);
+      return res.status(500).json({ error: 'Internal server error' });
+    }
+
+    if (!row || row.role !== 'manager') {
+      return res.status(403).json({ error: 'Manager role required' });
+    }
+
+    next();
+  });
+}
+
 module.exports = {
-  authenticateUser
+  authenticateUser,
+  requireManager
 };

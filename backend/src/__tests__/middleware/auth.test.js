@@ -1,4 +1,4 @@
-const { authenticateUser } = require('../../middleware/auth');
+const { authenticateUser, requireManager } = require('../../middleware/auth');
 const { getDatabase } = require('../../database/init');
 
 jest.mock('../../database/init');
@@ -180,6 +180,65 @@ describe('Authentication Middleware', () => {
 
       authenticateUser(req, res, next);
       expect(mockDb.get).toHaveBeenCalled();
+    });
+  });
+
+  describe('requireManager Middleware', () => {
+    test('should call next() when user has manager role', () => {
+      req.userEmail = 'manager@example.com';
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        expect(query).toContain('SELECT role FROM users WHERE email = ?');
+        expect(params).toEqual(['manager@example.com']);
+        callback(null, { role: 'manager' });
+      });
+
+      requireManager(req, res, next);
+
+      expect(next).toHaveBeenCalled();
+      expect(res.status).not.toHaveBeenCalled();
+    });
+
+    test('should return 403 when user has member role', () => {
+      req.userEmail = 'member@example.com';
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, { role: 'member' });
+      });
+
+      requireManager(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith({ error: 'Manager role required' });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    test('should return 403 when user is not found', () => {
+      req.userEmail = 'missing@example.com';
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, undefined);
+      });
+
+      requireManager(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith({ error: 'Manager role required' });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    test('should return 500 on database error', () => {
+      req.userEmail = 'manager@example.com';
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(new Error('Database error'), null);
+      });
+
+      requireManager(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({ error: 'Internal server error' });
+      expect(next).not.toHaveBeenCalled();
     });
   });
 });
