@@ -3,6 +3,7 @@ const express = require('express');
 const { getDatabase } = require('../../database/init');
 const { errorHandler } = require('../../middleware/errorHandler');
 
+jest.unmock('sqlite3');
 jest.mock('../../database/init');
 
 const reportRoutes = require('../../routes/reports');
@@ -350,6 +351,85 @@ describe('GET /api/reports/team-workload', () => {
       totalHours: 0,
       avgUtilizationPct: 0,
       overloadedCount: 0
+    });
+  });
+
+  describe('real SQLite integration (epoch-ms and ISO string dates)', () => {
+    const sqlite3 = require('sqlite3').verbose();
+    const { migrateSchema, run } = require('../../database/migrate');
+
+    let realDb;
+    let integrationApp;
+
+    beforeEach(async () => {
+      await new Promise((resolve, reject) => {
+        realDb = new sqlite3.Database(':memory:', (err) => {
+          if (err) return reject(err);
+          resolve();
+        });
+      });
+      await migrateSchema(realDb);
+      getDatabase.mockReturnValue(realDb);
+
+      integrationApp = express();
+      integrationApp.use(express.json());
+      integrationApp.use('/api/reports', reportRoutes);
+      integrationApp.use(errorHandler);
+    });
+
+    afterEach(async () => {
+      await new Promise((resolve, reject) => {
+        realDb.close((err) => (err ? reject(err) : resolve()));
+      });
+    });
+
+    test('includes both epoch-ms dates (stored by workEntries route) and ISO-string rows within range', async () => {
+      await run(
+        realDb,
+        `INSERT INTO users (email, name, role, weekly_capacity_hours) VALUES (?, ?, ?, ?)`,
+        ['manager@example.com', 'Manager', 'manager', 40]
+      );
+      await run(
+        realDb,
+        `INSERT INTO users (email, name, role, weekly_capacity_hours) VALUES (?, ?, ?, ?)`,
+        ['dev@example.com', 'Dev', 'member', 40]
+      );
+      const client = await run(realDb, `INSERT INTO clients (name) VALUES (?)`, ['Acme']);
+
+      // In-range Unix epoch ms (matches how sqlite3 stores Joi Date from POST /api/work-entries)
+      await run(
+        realDb,
+        `INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES (?, ?, ?, ?, ?)`,
+        [client.lastID, 'dev@example.com', 7.5, 'API entry', Date.parse('2026-01-06T00:00:00.000Z')]
+      );
+
+      // Out-of-range Unix epoch ms
+      await run(
+        realDb,
+        `INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES (?, ?, ?, ?, ?)`,
+        [client.lastID, 'dev@example.com', 5, 'Next week', Date.parse('2026-01-13T00:00:00.000Z')]
+      );
+
+      // ISO string entry
+      await run(
+        realDb,
+        `INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES (?, ?, ?, ?, ?)`,
+        [client.lastID, 'dev@example.com', 2.5, 'ISO row', '2026-01-08']
+      );
+
+      const reportRes = await request(integrationApp)
+        .get('/api/reports/team-workload?start=2026-01-05&end=2026-01-11')
+        .set('x-user-email', 'manager@example.com');
+
+      expect(reportRes.status).toBe(200);
+      const dev = reportRes.body.members.find((m) => m.email === 'dev@example.com');
+      expect(dev.totalHours).toBe(10);
+      expect(dev.entryCount).toBe(2);
+      expect(dev.byClient).toEqual([{ clientId: client.lastID, clientName: 'Acme', hours: 10 }]);
+      expect(dev.byDay).toEqual([
+        { date: '2026-01-06', hours: 7.5 },
+        { date: '2026-01-08', hours: 2.5 }
+      ]);
     });
   });
 });

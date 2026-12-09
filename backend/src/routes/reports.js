@@ -20,6 +20,20 @@ function formatIsoDate(date) {
   return date.toISOString().slice(0, 10);
 }
 
+function normalizeEntryDate(rawDate) {
+  if (typeof rawDate === 'number') {
+    return new Date(rawDate).toISOString().slice(0, 10);
+  }
+  if (rawDate instanceof Date) {
+    return rawDate.toISOString().slice(0, 10);
+  }
+  const str = String(rawDate);
+  if (/^\d+$/.test(str)) {
+    return new Date(Number(str)).toISOString().slice(0, 10);
+  }
+  return str.slice(0, 10);
+}
+
 function getCurrentIsoWeekRange() {
   const now = new Date();
   const day = now.getUTCDay();
@@ -82,11 +96,23 @@ router.get('/team-workload', requireManager, (req, res, next) => {
   const db = getDatabase();
 
   db.all(
-    `SELECT u.email, u.name, u.weekly_capacity_hours, c.id AS client_id, c.name AS client_name, we.date, we.id AS entry_id, we.hours
+    `SELECT u.email, u.name, u.weekly_capacity_hours, c.id AS client_id, c.name AS client_name,
+            CASE
+              WHEN typeof(we.date) IN ('integer', 'real') THEN date(we.date / 1000.0, 'unixepoch')
+              ELSE substr(we.date, 1, 10)
+            END AS date,
+            we.id AS entry_id, we.hours
      FROM users u
-     LEFT JOIN work_entries we ON we.user_email = u.email AND we.date BETWEEN ? AND ?
+     LEFT JOIN work_entries we
+       ON we.user_email = u.email
+      AND (
+            CASE
+              WHEN typeof(we.date) IN ('integer', 'real') THEN date(we.date / 1000.0, 'unixepoch')
+              ELSE substr(we.date, 1, 10)
+            END
+          ) BETWEEN ? AND ?
      LEFT JOIN clients c ON we.client_id = c.id
-     ORDER BY u.email, we.date`,
+     ORDER BY u.email, date`,
     [start, end],
     (err, rows) => {
       if (err) {
@@ -126,8 +152,8 @@ router.get('/team-workload', requireManager, (req, res, next) => {
             }
           }
 
-          if (row.date) {
-            const dateKey = String(row.date).slice(0, 10);
+          if (row.date !== null && row.date !== undefined) {
+            const dateKey = normalizeEntryDate(row.date);
             member.byDayMap.set(dateKey, (member.byDayMap.get(dateKey) || 0) + hours);
           }
         }
