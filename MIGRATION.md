@@ -9,7 +9,7 @@
 | Clients API | Clients are shared; delete now archives; `deletedCount` → `archivedCount`; archived clients hidden by default | Update API clients (step 1) |
 | Work-entry API | `date` must be `YYYY-MM-DD`; timestamps return `400` | Send calendar dates (step 2) |
 | Database | Migrations 2–6 rebuild `clients` and add columns on startup | Back up file-backed databases first (step 3) |
-| Production config | Startup fails without `JWT_SECRET`, `DATABASE_URL`, `SENDGRID_API_KEY` | Set environment variables (step 4) |
+| Production config | `config/production.js` throws on import without `JWT_SECRET`, `DATABASE_URL`, `SENDGRID_API_KEY` (no server entry point imports it today) | Set environment variables if you use it (step 4) |
 | Deploy workflow | Credentials come from GitHub Actions secrets | Add secrets and rotate leaked values (step 5) |
 | Docker CORS | Cross-origin requests blocked in production by default | Set `FRONTEND_URL` if the UI is on another origin (step 6) |
 
@@ -72,9 +72,10 @@ The backend now applies versioned migrations on startup and records them in `sch
    docker cp <container>:/app/data/timesheet.db ./timesheet-0.1.0-backup.db
    ```
 3. Start 1.0.0 with the same volume and check the log for `Applied migration 1` … `Applied migration 6`.
-4. Verify:
+4. Verify on a copy (the runtime image has no `sqlite3` CLI):
    ```bash
-   sqlite3 timesheet.db "SELECT version, name FROM schema_migrations ORDER BY version;"
+   docker cp <container>:/app/data/timesheet.db ./timesheet-1.0.0.db
+   sqlite3 timesheet-1.0.0.db "SELECT version, name FROM schema_migrations ORDER BY version;"
    ```
 
 After migration 5, every user sees every existing client. If several users created clients with the same name, they now appear as separate entries (the pickers label duplicates). Merge them by moving work entries and projects to one client and archiving the others.
@@ -83,7 +84,7 @@ There are no down migrations. To roll back, stop 1.0.0, restore the backup file 
 
 ## 4. Production configuration
 
-`backend/src/config/production.js` no longer contains secrets. When it is loaded, it throws `Missing required environment variables: ...` unless all of these are set:
+`backend/src/config/production.js` no longer contains secrets. Neither `backend/src/server.js` nor the Docker server imports it today, so the app starts without these variables. Any code that does `require('./config/production')` now throws `Missing required environment variables: ...` unless all of these are set:
 
 | Variable | Purpose |
 |---|---|
