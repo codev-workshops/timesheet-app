@@ -43,6 +43,7 @@ async function initializeDatabase() {
           description TEXT,
           department TEXT,
           email TEXT,
+          deadline DATE,
           user_email TEXT NOT NULL,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
           updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -72,8 +73,30 @@ async function initializeDatabase() {
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_user_email ON work_entries (user_email)`);
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_date ON work_entries (date)`);
 
-      console.log('Database tables created successfully');
-      resolve();
+      // Idempotent migration: add deadline column to existing clients tables
+      database.all('PRAGMA table_info(clients)', (err, columns) => {
+        if (err) {
+          return reject(err);
+        }
+
+        const hasDeadline = Array.isArray(columns) && columns.some((col) => col.name === 'deadline');
+        const finalize = () => {
+          database.run(`CREATE INDEX IF NOT EXISTS idx_clients_deadline ON clients (deadline)`);
+          console.log('Database tables created successfully');
+          resolve();
+        };
+
+        if (!hasDeadline) {
+          database.run('ALTER TABLE clients ADD COLUMN deadline DATE', (alterErr) => {
+            if (alterErr) {
+              return reject(alterErr);
+            }
+            finalize();
+          });
+        } else {
+          finalize();
+        }
+      });
     });
   });
 }

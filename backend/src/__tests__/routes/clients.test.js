@@ -186,6 +186,40 @@ describe('Client Routes', () => {
       expect(response.status).toBe(400);
     });
 
+    test('should create client with deadline formatted as YYYY-MM-DD', async () => {
+      const newClient = { name: 'Deadline Client', deadline: '2026-12-25' };
+      const createdClient = { id: 1, name: 'Deadline Client', deadline: '2026-12-25' };
+
+      mockDb.run.mockImplementation(function(query, params, callback) {
+        this.lastID = 1;
+        callback.call(this, null);
+      });
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, createdClient);
+      });
+
+      const response = await request(app)
+        .post('/api/clients')
+        .send(newClient);
+
+      expect(response.status).toBe(201);
+      expect(response.body.client).toEqual(createdClient);
+      expect(mockDb.run).toHaveBeenCalledWith(
+        expect.stringContaining('deadline'),
+        ['Deadline Client', null, null, null, '2026-12-25', 'test@example.com'],
+        expect.any(Function)
+      );
+    });
+
+    test('should return 400 for invalid deadline', async () => {
+      const response = await request(app)
+        .post('/api/clients')
+        .send({ name: 'Bad Deadline', deadline: 'not-a-date' });
+
+      expect(response.status).toBe(400);
+    });
+
     test('should handle database insert error', async () => {
       mockDb.run.mockImplementation((query, params, callback) => {
         callback(new Error('Insert failed'));
@@ -430,6 +464,34 @@ describe('Client Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body.client).toEqual(updatedClient);
+    });
+
+    test('should update client deadline', async () => {
+      const updatedClient = { id: 1, name: 'Client', deadline: '2026-12-30' };
+
+      mockDb.get.mockImplementationOnce((query, params, callback) => {
+        callback(null, { id: 1 });
+      });
+
+      mockDb.run.mockImplementation((query, params, callback) => {
+        callback(null);
+      });
+
+      mockDb.get.mockImplementationOnce((query, params, callback) => {
+        callback(null, updatedClient);
+      });
+
+      const response = await request(app)
+        .put('/api/clients/1')
+        .send({ deadline: '2026-12-30' });
+
+      expect(response.status).toBe(200);
+      expect(response.body.client).toEqual(updatedClient);
+      expect(mockDb.run).toHaveBeenCalledWith(
+        expect.stringContaining('deadline = ?'),
+        ['2026-12-30', 1, 'test@example.com'],
+        expect.any(Function)
+      );
     });
 
     test('should update description to null when empty string provided', async () => {

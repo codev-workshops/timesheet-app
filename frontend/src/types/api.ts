@@ -9,6 +9,7 @@ export interface Client {
   description: string | null;
   department: string | null;
   email: string | null;
+  deadline: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -40,6 +41,7 @@ export interface CreateClientRequest {
   description?: string;
   department?: string;
   email?: string;
+  deadline?: string;
 }
 
 export interface UpdateClientRequest {
@@ -47,6 +49,36 @@ export interface UpdateClientRequest {
   description?: string;
   department?: string;
   email?: string;
+  deadline?: string;
+}
+
+export interface TeamWorkloadUserHours {
+  user_email: string;
+  total_hours: number;
+  entry_count: number;
+}
+
+export interface UpcomingDeadline {
+  id: number;
+  name: string;
+  deadline: string;
+  days_remaining: number;
+  contributors: string[];
+}
+
+export interface TopClient {
+  id: number;
+  name: string;
+  active_entries: number;
+  total_hours: number;
+}
+
+export interface TeamWorkloadResponse {
+  windowDays: number;
+  weekPeriod: string;
+  hoursByUser: TeamWorkloadUserHours[];
+  upcomingDeadlines: UpcomingDeadline[];
+  topClients: TopClient[];
 }
 
 export interface CreateWorkEntryRequest {
