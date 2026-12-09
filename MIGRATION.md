@@ -72,7 +72,7 @@ The backend now applies versioned migrations on startup and records them in `sch
    docker cp <container>:/app/data/timesheet.db ./timesheet-0.1.0-backup.db
    ```
 3. Start 1.0.0 with the same volume and check the log for `Applied migration 1` … `Applied migration 6`.
-4. Verify on a copy (the runtime image has no `sqlite3` CLI):
+4. Verify on a copy (the runtime image has no `sqlite3` CLI). Replace `/app/data/timesheet.db` here and in step 2 with your `DATABASE_PATH` if you set one:
    ```bash
    docker cp <container>:/app/data/timesheet.db ./timesheet-1.0.0.db
    sqlite3 timesheet-1.0.0.db "SELECT version, name FROM schema_migrations ORDER BY version;"
