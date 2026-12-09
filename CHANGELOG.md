@@ -77,6 +77,6 @@ Breaking changes are marked **BREAKING**; upgrade steps are in [MIGRATION.md](MI
 
 - Initial import of the workshop application: email-only login, client and work-entry management, per-client hour reports with CSV and PDF export, Express + SQLite (in-memory) backend, React + TypeScript + Material UI frontend, Docker image, Jest tests and PR quality-check workflows.
 
-[Unreleased]: https://github.com/raditha-codev/timesheet-app/compare/b5c0828...HEAD
-[1.0.0]: https://github.com/raditha-codev/timesheet-app/compare/82cdf7c...b5c0828
-[0.1.0]: https://github.com/raditha-codev/timesheet-app/tree/82cdf7c
+[Unreleased]: https://github.com/raditha-codev/timesheet-app/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/raditha-codev/timesheet-app/compare/v0.1.0...v1.0.0
+[0.1.0]: https://github.com/raditha-codev/timesheet-app/releases/tag/v0.1.0
