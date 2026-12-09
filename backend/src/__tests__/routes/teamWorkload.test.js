@@ -432,4 +432,101 @@ describe('GET /api/reports/team-workload', () => {
       ]);
     });
   });
+
+  describe('configurable overload threshold', () => {
+    const originalEnv = process.env.OVERLOAD_THRESHOLD_HOURS;
+
+    afterEach(() => {
+      if (originalEnv === undefined) {
+        delete process.env.OVERLOAD_THRESHOLD_HOURS;
+      } else {
+        process.env.OVERLOAD_THRESHOLD_HOURS = originalEnv;
+      }
+    });
+
+    test('uses overloadThreshold query param to determine overloaded status', async () => {
+      mockAuthenticatedRole('manager');
+      mockDb.all.mockImplementation((query, params, callback) => {
+        callback(null, [
+          {
+            email: 'a@example.com',
+            name: 'Alice',
+            weekly_capacity_hours: 40,
+            client_id: 1,
+            client_name: 'Acme',
+            date: '2026-01-05',
+            entry_id: 1,
+            hours: 36
+          },
+          {
+            email: 'b@example.com',
+            name: 'Bob',
+            weekly_capacity_hours: 40,
+            client_id: 1,
+            client_name: 'Acme',
+            date: '2026-01-05',
+            entry_id: 2,
+            hours: 48
+          }
+        ]);
+      });
+
+      const lowerRes = await request(app)
+        .get('/api/reports/team-workload?start=2026-01-05&end=2026-01-11&overloadThreshold=35')
+        .set('x-user-email', 'manager@example.com');
+
+      expect(lowerRes.status).toBe(200);
+      expect(lowerRes.body.overloadThresholdHours).toBe(35);
+      expect(lowerRes.body.members.find((m) => m.email === 'a@example.com').status).toBe('overloaded');
+      expect(lowerRes.body.members.find((m) => m.email === 'b@example.com').status).toBe('overloaded');
+      expect(lowerRes.body.teamTotals.overloadedCount).toBe(2);
+
+      const higherRes = await request(app)
+        .get('/api/reports/team-workload?start=2026-01-05&end=2026-01-11&overloadThreshold=50')
+        .set('x-user-email', 'manager@example.com');
+
+      expect(higherRes.status).toBe(200);
+      expect(higherRes.body.overloadThresholdHours).toBe(50);
+      expect(higherRes.body.members.find((m) => m.email === 'b@example.com').status).toBe('high');
+      expect(higherRes.body.teamTotals.overloadedCount).toBe(0);
+    });
+
+    test('reads default overload threshold from OVERLOAD_THRESHOLD_HOURS env var', async () => {
+      process.env.OVERLOAD_THRESHOLD_HOURS = '32';
+      mockAuthenticatedRole('manager');
+      mockDb.all.mockImplementation((query, params, callback) => {
+        callback(null, [
+          {
+            email: 'a@example.com',
+            name: 'Alice',
+            weekly_capacity_hours: 40,
+            client_id: 1,
+            client_name: 'Acme',
+            date: '2026-01-05',
+            entry_id: 1,
+            hours: 34
+          }
+        ]);
+      });
+
+      const res = await request(app)
+        .get('/api/reports/team-workload?start=2026-01-05&end=2026-01-11')
+        .set('x-user-email', 'manager@example.com');
+
+      expect(res.status).toBe(200);
+      expect(res.body.overloadThresholdHours).toBe(32);
+      expect(res.body.members[0].status).toBe('overloaded');
+      expect(res.body.teamTotals.overloadedCount).toBe(1);
+    });
+
+    test('returns 400 for non-positive overloadThreshold query param', async () => {
+      mockAuthenticatedRole('manager');
+
+      const res = await request(app)
+        .get('/api/reports/team-workload?start=2026-01-05&end=2026-01-11&overloadThreshold=-5')
+        .set('x-user-email', 'manager@example.com');
+
+      expect(res.status).toBe(400);
+    });
+  });
 });

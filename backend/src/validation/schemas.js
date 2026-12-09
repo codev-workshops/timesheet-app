@@ -38,7 +38,8 @@ const teamWorkloadQuerySchema = Joi.object({
     is: Joi.exist(),
     then: Joi.date().iso().min(Joi.ref('start')),
     otherwise: Joi.date().iso()
-  }).optional()
+  }).optional(),
+  overloadThreshold: Joi.number().positive().max(168).optional()
 });
 
 module.exports = {

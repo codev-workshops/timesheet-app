@@ -61,6 +61,7 @@ export interface TeamWorkloadReport {
     start: string;
     end: string;
   };
+  overloadThresholdHours?: number | null;
   members: MemberWorkload[];
   teamTotals: {
     memberCount: number;

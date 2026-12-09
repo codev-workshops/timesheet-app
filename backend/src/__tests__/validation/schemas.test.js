@@ -385,5 +385,22 @@ describe('Validation Schemas', () => {
         teamWorkloadQuerySchema.validate({ start: '2026-01-05', end: 'not-a-date' }).error
       ).toBeDefined();
     });
+
+    test('should accept valid positive overloadThreshold up to 168', () => {
+      const { error, value } = teamWorkloadQuerySchema.validate({
+        start: '2026-01-05',
+        end: '2026-01-11',
+        overloadThreshold: '45.5'
+      });
+      expect(error).toBeUndefined();
+      expect(value.overloadThreshold).toBe(45.5);
+    });
+
+    test('should reject invalid overloadThreshold values', () => {
+      expect(teamWorkloadQuerySchema.validate({ overloadThreshold: 0 }).error).toBeDefined();
+      expect(teamWorkloadQuerySchema.validate({ overloadThreshold: -10 }).error).toBeDefined();
+      expect(teamWorkloadQuerySchema.validate({ overloadThreshold: 169 }).error).toBeDefined();
+      expect(teamWorkloadQuerySchema.validate({ overloadThreshold: 'abc' }).error).toBeDefined();
+    });
   });
 });

@@ -16,6 +16,17 @@ const UTILIZATION_THRESHOLDS = {
   NORMAL: 60
 };
 
+function parsePositiveEnvNumber(raw, fallback, max = Infinity) {
+  if (raw === undefined || raw === null || raw === '') {
+    return fallback;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > max) {
+    return fallback;
+  }
+  return parsed;
+}
+
 function formatIsoDate(date) {
   return date.toISOString().slice(0, 10);
 }
@@ -51,8 +62,12 @@ function roundTo(value, decimals) {
   return Math.round(value * factor) / factor;
 }
 
-function getWorkloadStatus(utilizationPct) {
-  if (utilizationPct > UTILIZATION_THRESHOLDS.OVERLOADED) {
+function getWorkloadStatus(utilizationPct, totalHours = 0, overloadThresholdHours = null) {
+  if (overloadThresholdHours !== null && overloadThresholdHours !== undefined) {
+    if (totalHours > overloadThresholdHours) {
+      return 'overloaded';
+    }
+  } else if (utilizationPct > UTILIZATION_THRESHOLDS.OVERLOADED) {
     return 'overloaded';
   }
   if (utilizationPct >= UTILIZATION_THRESHOLDS.HIGH) {
@@ -93,6 +108,19 @@ router.get('/team-workload', requireManager, (req, res, next) => {
     ({ start, end } = getCurrentIsoWeekRange());
   }
 
+  const defaultCapacityHours = parsePositiveEnvNumber(
+    process.env.DEFAULT_WEEKLY_CAPACITY_HOURS,
+    40,
+    168
+  );
+  const envOverloadThreshold = parsePositiveEnvNumber(
+    process.env.OVERLOAD_THRESHOLD_HOURS,
+    null,
+    168
+  );
+  const overloadThresholdHours =
+    value.overloadThreshold !== undefined ? value.overloadThreshold : envOverloadThreshold;
+
   const db = getDatabase();
 
   db.all(
@@ -125,7 +153,7 @@ router.get('/team-workload', requireManager, (req, res, next) => {
           acc.set(row.email, {
             email: row.email,
             name: row.name ?? null,
-            capacityHours: Number(row.weekly_capacity_hours ?? 40),
+            capacityHours: Number(row.weekly_capacity_hours ?? defaultCapacityHours),
             totalHours: 0,
             entryCount: 0,
             byClientMap: new Map(),
@@ -168,7 +196,7 @@ router.get('/team-workload', requireManager, (req, res, next) => {
           const utilizationPct = capacityHours > 0
             ? roundTo((totalHours / capacityHours) * 100, 1)
             : 0;
-          const status = getWorkloadStatus(utilizationPct);
+          const status = getWorkloadStatus(utilizationPct, totalHours, overloadThresholdHours);
 
           const byClient = Array.from(member.byClientMap.values())
             .map((item) => ({
@@ -214,6 +242,7 @@ router.get('/team-workload', requireManager, (req, res, next) => {
 
       res.json({
         period: { start, end },
+        overloadThresholdHours,
         members,
         teamTotals: {
           memberCount,

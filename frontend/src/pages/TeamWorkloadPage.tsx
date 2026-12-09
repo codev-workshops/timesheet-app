@@ -21,6 +21,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TextField,
   Typography,
 } from '@mui/material';
 import {
@@ -226,11 +227,23 @@ const MemberRow: React.FC<MemberRowProps> = ({ member, weekStart }) => {
 
 const TeamWorkloadPage: React.FC = () => {
   const [weekStart, setWeekStart] = useState<string>(getCurrentWeekMonday);
+  const [overloadThresholdInput, setOverloadThresholdInput] = useState<string>('');
   const weekEnd = format(addDays(parseISO(weekStart), 6), 'yyyy-MM-dd');
 
+  const parsedThreshold = overloadThresholdInput.trim() === ''
+    ? undefined
+    : Number(overloadThresholdInput);
+  const overloadThreshold =
+    parsedThreshold !== undefined &&
+    Number.isFinite(parsedThreshold) &&
+    parsedThreshold > 0 &&
+    parsedThreshold <= 168
+      ? parsedThreshold
+      : undefined;
+
   const { data, isLoading, isError, error } = useQuery<TeamWorkloadReport>({
-    queryKey: ['teamWorkload', weekStart],
-    queryFn: () => apiClient.getTeamWorkload(weekStart, weekEnd),
+    queryKey: ['teamWorkload', weekStart, overloadThreshold],
+    queryFn: () => apiClient.getTeamWorkload(weekStart, weekEnd, overloadThreshold),
     retry: (failureCount, err) => {
       if (axios.isAxiosError(err) && err.response?.status === 403) {
         return false;
@@ -281,19 +294,31 @@ const TeamWorkloadPage: React.FC = () => {
         mb={3}
       >
         <Typography variant="h4">Team Workload</Typography>
-        <Box display="flex" alignItems="center" gap={1}>
-          <IconButton aria-label="Previous week" onClick={handlePrevWeek} size="small">
-            <ChevronLeftIcon />
-          </IconButton>
-          <Button variant="outlined" size="small" onClick={handleThisWeek}>
-            This Week
-          </Button>
-          <IconButton aria-label="Next week" onClick={handleNextWeek} size="small">
-            <ChevronRightIcon />
-          </IconButton>
-          <Typography variant="body1" fontWeight={500} sx={{ ml: 1 }}>
-            {rangeLabel}
-          </Typography>
+        <Box display="flex" alignItems="center" flexWrap="wrap" gap={1.5}>
+          <TextField
+            label="Overload threshold (h)"
+            type="number"
+            size="small"
+            placeholder="Default (110%)"
+            value={overloadThresholdInput}
+            onChange={(e) => setOverloadThresholdInput(e.target.value)}
+            slotProps={{ htmlInput: { min: 1, max: 168, step: 0.5 } }}
+            sx={{ width: 185 }}
+          />
+          <Box display="flex" alignItems="center" gap={1}>
+            <IconButton aria-label="Previous week" onClick={handlePrevWeek} size="small">
+              <ChevronLeftIcon />
+            </IconButton>
+            <Button variant="outlined" size="small" onClick={handleThisWeek}>
+              This Week
+            </Button>
+            <IconButton aria-label="Next week" onClick={handleNextWeek} size="small">
+              <ChevronRightIcon />
+            </IconButton>
+            <Typography variant="body1" fontWeight={500} sx={{ ml: 1 }}>
+              {rangeLabel}
+            </Typography>
+          </Box>
         </Box>
       </Box>
 

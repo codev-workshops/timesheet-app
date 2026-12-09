@@ -120,9 +120,17 @@ class ApiClient {
     return response.data;
   }
 
-  async getTeamWorkload(start?: string, end?: string): Promise<TeamWorkloadReport> {
+  async getTeamWorkload(
+    start?: string,
+    end?: string,
+    overloadThreshold?: number
+  ): Promise<TeamWorkloadReport> {
+    const params: Record<string, string | number | undefined> = { start, end };
+    if (overloadThreshold !== undefined) {
+      params.overloadThreshold = overloadThreshold;
+    }
     const response = await this.client.get<TeamWorkloadReport>('/api/reports/team-workload', {
-      params: { start, end },
+      params,
     });
     return response.data;
   }
