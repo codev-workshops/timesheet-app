@@ -8,6 +8,9 @@ jest.mock('sqlite3', () => {
     run: jest.fn((query, callback) => {
       if (typeof callback === 'function') callback(null);
     }),
+    all: jest.fn((query, callback) => {
+      if (typeof callback === 'function') callback(null, [{ name: 'id' }, { name: 'deadline' }]);
+    }),
     close: jest.fn((callback) => callback(null))
   };
 
@@ -167,8 +170,35 @@ describe('Database Initialization', () => {
       );
 
       expect(clientTableQuery).toBeDefined();
+      expect(clientTableQuery[0]).toContain('deadline DATE');
       expect(clientTableQuery[0]).toContain('user_email TEXT NOT NULL');
       expect(clientTableQuery[0]).toContain('FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE');
+    });
+
+    test('should run idempotent migration to add deadline column when missing', async () => {
+      const db = getDatabase();
+      db.all.mockImplementationOnce((query, callback) => {
+        callback(null, [{ name: 'id' }, { name: 'name' }]);
+      });
+
+      await initializeDatabase();
+
+      const queries = db.run.mock.calls.map(call => call[0]);
+      expect(db.all).toHaveBeenCalledWith('PRAGMA table_info(clients)', expect.any(Function));
+      expect(queries.some(q => q.includes('ALTER TABLE clients ADD COLUMN deadline DATE'))).toBe(true);
+      expect(queries.some(q => q.includes('CREATE INDEX IF NOT EXISTS idx_clients_deadline'))).toBe(true);
+    });
+
+    test('should skip ALTER TABLE when deadline column already exists', async () => {
+      const db = getDatabase();
+      db.all.mockImplementationOnce((query, callback) => {
+        callback(null, [{ name: 'id' }, { name: 'deadline' }]);
+      });
+
+      await initializeDatabase();
+
+      const queries = db.run.mock.calls.map(call => call[0]);
+      expect(queries.some(q => q.includes('ALTER TABLE clients ADD COLUMN deadline DATE'))).toBe(false);
     });
 
     test('work_entries table should have foreign keys', async () => {

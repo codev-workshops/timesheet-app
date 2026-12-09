@@ -83,6 +83,26 @@ describe('Validation Schemas', () => {
       const { value } = clientSchema.validate(client);
       expect(value.name).toBe('Test Client');
     });
+
+    test('should accept optional ISO deadline date', () => {
+      const client = {
+        name: 'Deadline Client',
+        deadline: '2026-12-25'
+      };
+
+      const { error } = clientSchema.validate(client);
+      expect(error).toBeUndefined();
+    });
+
+    test('should allow empty string or null deadline', () => {
+      expect(clientSchema.validate({ name: 'Client A', deadline: '' }).error).toBeUndefined();
+      expect(clientSchema.validate({ name: 'Client B', deadline: null }).error).toBeUndefined();
+    });
+
+    test('should reject invalid deadline format', () => {
+      const { error } = clientSchema.validate({ name: 'Client C', deadline: 'not-a-date' });
+      expect(error).toBeDefined();
+    });
   });
 
   describe('workEntrySchema', () => {
@@ -287,6 +307,13 @@ describe('Validation Schemas', () => {
 
       const { error } = updateClientSchema.validate(update);
       expect(error).toBeUndefined();
+    });
+
+    test('should validate deadline update', () => {
+      expect(updateClientSchema.validate({ deadline: '2026-12-31' }).error).toBeUndefined();
+      expect(updateClientSchema.validate({ deadline: '' }).error).toBeUndefined();
+      expect(updateClientSchema.validate({ deadline: null }).error).toBeUndefined();
+      expect(updateClientSchema.validate({ deadline: 'invalid-date' }).error).toBeDefined();
     });
   });
 

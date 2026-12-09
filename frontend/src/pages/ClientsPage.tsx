@@ -33,7 +33,7 @@ import { type Client } from '../types/api';
 const ClientsPage: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
-  const [formData, setFormData] = useState({ name: '', description: '', department: '', email: '' });
+  const [formData, setFormData] = useState({ name: '', description: '', department: '', email: '', deadline: '' });
   const [error, setError] = useState('');
 
   const queryClient = useQueryClient();
@@ -44,10 +44,11 @@ const ClientsPage: React.FC = () => {
   });
 
   const createMutation = useMutation({
-    mutationFn: (clientData: { name: string; description?: string; department?: string; email?: string }) =>
+    mutationFn: (clientData: { name: string; description?: string; department?: string; email?: string; deadline?: string }) =>
       apiClient.createClient(clientData),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clients'] });
+      queryClient.invalidateQueries({ queryKey: ['teamWorkload'] });
       handleClose();
     },
     onError: (err: unknown) => {
@@ -57,10 +58,11 @@ const ClientsPage: React.FC = () => {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: { name?: string; description?: string; department?: string; email?: string } }) =>
+    mutationFn: ({ id, data }: { id: number; data: { name?: string; description?: string; department?: string; email?: string; deadline?: string } }) =>
       apiClient.updateClient(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clients'] });
+      queryClient.invalidateQueries({ queryKey: ['teamWorkload'] });
       handleClose();
     },
     onError: (err: unknown) => {
@@ -100,11 +102,12 @@ const ClientsPage: React.FC = () => {
         name: client.name, 
         description: client.description || '',
         department: client.department || '',
-        email: client.email || ''
+        email: client.email || '',
+        deadline: client.deadline ? client.deadline.split('T')[0] : ''
       });
     } else {
       setEditingClient(null);
-      setFormData({ name: '', description: '', department: '', email: '' });
+      setFormData({ name: '', description: '', department: '', email: '', deadline: '' });
     }
     setError('');
     setOpen(true);
@@ -113,7 +116,7 @@ const ClientsPage: React.FC = () => {
   const handleClose = () => {
     setOpen(false);
     setEditingClient(null);
-    setFormData({ name: '', description: '', department: '', email: '' });
+    setFormData({ name: '', description: '', department: '', email: '', deadline: '' });
     setError('');
   };
 
@@ -134,6 +137,7 @@ const ClientsPage: React.FC = () => {
           description: formData.description || undefined,
           department: formData.department || undefined,
           email: formData.email || undefined,
+          deadline: formData.deadline,
         },
       });
     } else {
@@ -142,6 +146,7 @@ const ClientsPage: React.FC = () => {
         description: formData.description || undefined,
         department: formData.department || undefined,
         email: formData.email || undefined,
+        deadline: formData.deadline || undefined,
       });
     }
   };
@@ -203,6 +208,7 @@ const ClientsPage: React.FC = () => {
                 <TableCell>Department</TableCell>
                 <TableCell>Email</TableCell>
                 <TableCell>Description</TableCell>
+                <TableCell>Deadline</TableCell>
                 <TableCell>Created</TableCell>
                 <TableCell align="right">Actions</TableCell>
               </TableRow>
@@ -244,6 +250,15 @@ const ClientsPage: React.FC = () => {
                       )}
                     </TableCell>
                     <TableCell>
+                      {client.deadline ? (
+                        <Typography variant="body2" color="text.secondary">
+                          {client.deadline.split('T')[0]}
+                        </Typography>
+                      ) : (
+                        <Chip label="-" size="small" variant="outlined" />
+                      )}
+                    </TableCell>
+                    <TableCell>
                       <Typography variant="body2" color="text.secondary">
                         {new Date(client.created_at).toLocaleDateString()}
                       </Typography>
@@ -268,7 +283,7 @@ const ClientsPage: React.FC = () => {
                 ))
               ) : (
                 <TableRow>
-                  <TableCell colSpan={6} align="center">
+                  <TableCell colSpan={7} align="center">
                     <Typography color="text.secondary" sx={{ py: 3 }}>
                       No clients found. Create your first client to get started.
                     </Typography>
@@ -311,6 +326,16 @@ const ClientsPage: React.FC = () => {
               type="email"
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+              disabled={createMutation.isPending || updateMutation.isPending}
+            />
+            <TextField
+              margin="dense"
+              label="Deadline"
+              fullWidth
+              type="date"
+              slotProps={{ inputLabel: { shrink: true } }}
+              value={formData.deadline}
+              onChange={(e) => setFormData({ ...formData, deadline: e.target.value })}
               disabled={createMutation.isPending || updateMutation.isPending}
             />
             <TextField
