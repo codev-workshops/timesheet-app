@@ -3,6 +3,8 @@ const {
   workEntrySchema,
   updateWorkEntrySchema,
   updateClientSchema,
+  projectSchema,
+  updateProjectSchema,
   emailSchema
 } = require('../../validation/schemas');
 
@@ -323,6 +325,90 @@ describe('Validation Schemas', () => {
 
       const { error } = emailSchema.validate(data);
       expect(error).toBeUndefined();
+    });
+  });
+
+  describe('projectSchema', () => {
+    const validProject = {
+      name: 'Website Redesign',
+      description: 'Revamp corporate site',
+      clientId: 1,
+      startDate: '2025-01-15',
+      status: 'active'
+    };
+
+    test('should validate valid project data', () => {
+      const { error } = projectSchema.validate(validProject);
+      expect(error).toBeUndefined();
+    });
+
+    test('should allow missing or empty description', () => {
+      const { error: missingErr } = projectSchema.validate({
+        name: 'Project A',
+        clientId: 1,
+        startDate: '2025-01-15',
+        status: 'completed'
+      });
+      expect(missingErr).toBeUndefined();
+
+      const { error: emptyErr } = projectSchema.validate({
+        ...validProject,
+        description: '',
+        status: 'on-hold'
+      });
+      expect(emptyErr).toBeUndefined();
+    });
+
+    test('should reject missing or empty name', () => {
+      const { name, ...withoutName } = validProject;
+      expect(projectSchema.validate(withoutName).error).toBeDefined();
+      expect(projectSchema.validate({ ...validProject, name: '' }).error).toBeDefined();
+      expect(projectSchema.validate({ ...validProject, name: 'a'.repeat(256) }).error).toBeDefined();
+    });
+
+    test('should reject description longer than 1000 characters', () => {
+      const { error } = projectSchema.validate({
+        ...validProject,
+        description: 'a'.repeat(1001)
+      });
+      expect(error).toBeDefined();
+    });
+
+    test('should reject invalid clientId', () => {
+      expect(projectSchema.validate({ ...validProject, clientId: 0 }).error).toBeDefined();
+      expect(projectSchema.validate({ ...validProject, clientId: -1 }).error).toBeDefined();
+      expect(projectSchema.validate({ ...validProject, clientId: 1.5 }).error).toBeDefined();
+    });
+
+    test('should reject invalid startDate', () => {
+      expect(projectSchema.validate({ ...validProject, startDate: '01/15/2025' }).error).toBeDefined();
+    });
+
+    test('should reject invalid status', () => {
+      const { error } = projectSchema.validate({
+        ...validProject,
+        status: 'cancelled'
+      });
+      expect(error).toBeDefined();
+    });
+  });
+
+  describe('updateProjectSchema', () => {
+    test('should validate partial updates', () => {
+      expect(updateProjectSchema.validate({ name: 'Renamed' }).error).toBeUndefined();
+      expect(updateProjectSchema.validate({ status: 'completed' }).error).toBeUndefined();
+      expect(updateProjectSchema.validate({ clientId: 2, startDate: '2025-06-01' }).error).toBeUndefined();
+    });
+
+    test('should reject empty update', () => {
+      const { error } = updateProjectSchema.validate({});
+      expect(error).toBeDefined();
+    });
+
+    test('should reject invalid field values on update', () => {
+      expect(updateProjectSchema.validate({ status: 'unknown' }).error).toBeDefined();
+      expect(updateProjectSchema.validate({ clientId: -2 }).error).toBeDefined();
+      expect(updateProjectSchema.validate({ name: '' }).error).toBeDefined();
     });
   });
 });
