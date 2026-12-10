@@ -65,6 +65,14 @@ const emailSchema = Joi.object({
   email: Joi.string().email().required()
 });
 
+const predictDurationSchema = Joi.object({
+  clientId: Joi.number().integer().positive().required(),
+  category: Joi.string().trim().max(100).optional().allow(''),
+  description: Joi.string().trim().max(1000).optional().allow(''),
+  summary: Joi.string().trim().max(500).optional().allow(''),
+  date: calendarDate.optional()
+});
+
 module.exports = {
   clientSchema,
   workEntrySchema,
@@ -75,5 +83,6 @@ module.exports = {
   updateProjectSchema,
   PROJECT_STATUSES,
   projectStatusSchema,
-  emailSchema
+  emailSchema,
+  predictDurationSchema
 };
