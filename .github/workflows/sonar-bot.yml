@@ -1,0 +1,61 @@
+name: Sonar Bot
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+  check_run:
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  invoke-sonar-bot:
+    if: github.event_name != 'check_run' || github.event.check_run.app.slug == 'sonarqubecloud'
+    concurrency:
+      group: >-
+        sonar-bot-${{ github.event.check_run.pull_requests[0].number &&
+          format('refs/pull/{0}/merge', github.event.check_run.pull_requests[0].number) ||
+          github.event.check_run.check_suite.head_branch &&
+          format('refs/heads/{0}', github.event.check_run.check_suite.head_branch) ||
+          github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Invoke the Devin Sonar Bot webhook
+        env:
+          DEVIN_SONAR_WEBHOOK_URL: ${{ secrets.DEVIN_SONAR_WEBHOOK_URL }}
+          DEVIN_SONAR_WEBHOOK_SECRET: ${{ secrets.DEVIN_SONAR_WEBHOOK_SECRET }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          REF: >-
+            ${{ github.event.check_run.pull_requests[0].number &&
+              format('refs/pull/{0}/merge', github.event.check_run.pull_requests[0].number) ||
+              github.event.check_run.check_suite.head_branch &&
+              format('refs/heads/{0}', github.event.check_run.check_suite.head_branch) ||
+              github.ref }}
+          SHA: ${{ github.event.check_run.head_sha || github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.check_run.pull_requests[0].number }}
+          ACTOR: ${{ github.actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [[ -z "$DEVIN_SONAR_WEBHOOK_URL" || -z "$DEVIN_SONAR_WEBHOOK_SECRET" ]]; then
+            echo "::notice::Sonar Bot webhook is not configured; skipping."
+            exit 0
+          fi
+
+          payload=$(jq -n \
+            --arg repo "$REPO" --arg event "$EVENT" --arg ref "$REF" \
+            --arg sha "$SHA" --arg pr "$PR_NUMBER" --arg actor "$ACTOR" \
+            --arg run_url "$RUN_URL" \
+            '{ $repo, $event, $ref, $sha, $actor, $run_url }
+             + (if $pr == "" then {} else {pr_number: ($pr | tonumber)} end)')
+
+          curl -fsS -X POST "$DEVIN_SONAR_WEBHOOK_URL" \
+            -H "X-Webhook-Secret: $DEVIN_SONAR_WEBHOOK_SECRET" \
+            -H 'Content-Type: application/json' \
+            -d "$payload" --output /dev/null
