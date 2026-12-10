@@ -65,6 +65,15 @@ function dumpWorkEntries({ dbPath, outPath = DEFAULT_OUT_PATH } = {}) {
     return Promise.reject(new Error(`SQLite database file not found: ${resolvedDbPath}`));
   }
 
+  const targetPath = path.resolve(outPath);
+  const realDbPath = fs.realpathSync(resolvedDbPath);
+  const realOutPath = fs.existsSync(targetPath) ? fs.realpathSync(targetPath) : targetPath;
+  if (realDbPath === realOutPath) {
+    return Promise.reject(
+      new Error(`Output path (${targetPath}) must not overwrite the source SQLite database (${resolvedDbPath}).`)
+    );
+  }
+
   const sqlite3 = loadSqlite3();
 
   return new Promise((resolve, reject) => {
