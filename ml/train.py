@@ -156,8 +156,14 @@ def fit_transform_features(
     x_date_train = sparse.csr_matrix(df_train[["day_of_week", "month"]].to_numpy(dtype=float))
     x_date_test = sparse.csr_matrix(df_test[["day_of_week", "month"]].to_numpy(dtype=float))
 
-    x_text_train = tfidf.fit_transform(df_train["text"])
-    x_text_test = tfidf.transform(df_test["text"])
+    try:
+        x_text_train = tfidf.fit_transform(df_train["text"])
+        x_text_test = tfidf.transform(df_test["text"])
+    except ValueError as err:
+        if "empty vocabulary" not in str(err).lower():
+            raise
+        x_text_train = sparse.csr_matrix((len(df_train), 0), dtype=float)
+        x_text_test = sparse.csr_matrix((len(df_test), 0), dtype=float)
 
     x_train = sparse.hstack([x_cat_train, x_date_train, x_text_train], format="csr").toarray()
     x_test = sparse.hstack([x_cat_test, x_date_test, x_text_test], format="csr").toarray()
@@ -251,7 +257,10 @@ def build_model_artifact(
     hyperparams: dict[str, Any],
     n_features: int,
 ) -> dict[str, Any]:
-    vocab = {term: int(idx) for term, idx in sorted(tfidf.vocabulary_.items(), key=lambda kv: kv[1])}
+    raw_vocab = getattr(tfidf, "vocabulary_", None) or {}
+    vocab = {term: int(idx) for term, idx in sorted(raw_vocab.items(), key=lambda kv: kv[1])}
+    raw_idf = getattr(tfidf, "idf_", None)
+    idf_list = [float(v) for v in raw_idf.tolist()] if raw_idf is not None else []
     return {
         "version": MODEL_SCHEMA_VERSION,
         "model": model_name,
@@ -279,7 +288,7 @@ def build_model_artifact(
             },
             "tfidf": {
                 "vocabulary": vocab,
-                "idf": [float(v) for v in tfidf.idf_.tolist()],
+                "idf": idf_list,
                 "lowercase": True,
                 "token_pattern": TOKEN_PATTERN,
                 "norm": "l2",
