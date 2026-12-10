@@ -99,7 +99,7 @@ jobs:
 
           Instructions:
           1. Clone the repository ${REPO} and checkout branch '${PR_BRANCH}'.
-          2. Review the SonarCloud findings for this PR at: https://sonarcloud.io/dashboard?id=Cognition-Partner-Workshops_app_timesheet&pullRequest=${PR_NUMBER}
+          2. Review the SonarCloud findings for this PR at: https://sonarcloud.io/dashboard?id=codev-workshops_timesheet-app_regression&pullRequest=${PR_NUMBER}
           3. Fix ALL security vulnerabilities flagged by SonarCloud:
              - For SQL injection: use parameterized queries instead of string interpolation.
              - For command injection: use child_process.execFile() or validate/sanitize inputs instead of exec().
