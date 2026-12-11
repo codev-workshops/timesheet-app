@@ -1,10 +1,12 @@
 # Block commits that stage secrets. Bypass a false positive with `git commit --no-verify`,
 # or record it in .gitleaksignore (fingerprints are printed with each finding).
-if ! command -v gitleaks >/dev/null 2>&1; then
-  cat >&2 <<'MSG'
-pre-commit: gitleaks is not installed, so staged files cannot be scanned for secrets.
 
-Install gitleaks v8.19+ and retry the commit:
+# 8.19.x accepts `gitleaks git --staged` but scans history instead of the index; 8.20.0 is the first fixed release.
+gitleaks_help() {
+  cat >&2 <<MSG
+pre-commit: $1, so staged files cannot be scanned for secrets.
+
+Install gitleaks v8.20.0+ and retry the commit:
   macOS:   brew install gitleaks
   Windows: winget install gitleaks.gitleaks   (or: scoop install gitleaks)
   Linux:   download a release from https://github.com/gitleaks/gitleaks/releases
@@ -14,6 +16,18 @@ Install gitleaks v8.19+ and retry the commit:
 Then check it with: gitleaks version
 MSG
   exit 1
+}
+
+command -v gitleaks >/dev/null 2>&1 || gitleaks_help "gitleaks is not installed"
+
+version=$(gitleaks version 2>/dev/null | sed 's/^v//')
+major=${version%%.*}
+minor=$(echo "$version" | cut -d. -f2)
+case "$major.$minor" in
+  *[!0-9.]* | .* | *.) gitleaks_help "could not read the gitleaks version ('$version')" ;;
+esac
+if [ "$major" -lt 8 ] || { [ "$major" -eq 8 ] && [ "$minor" -lt 20 ]; }; then
+  gitleaks_help "gitleaks $version is too old"
 fi
 
 gitleaks git --pre-commit --staged --redact --no-banner --verbose
