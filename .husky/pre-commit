@@ -11,7 +11,6 @@ Install gitleaks v8.20.0+ and retry the commit:
   Windows: winget install gitleaks.gitleaks   (or: scoop install gitleaks)
   Linux:   download a release from https://github.com/gitleaks/gitleaks/releases
            and put the gitleaks binary on your PATH
-  Go:      go install github.com/zricethezav/gitleaks/v8@latest
 
 Then check it with: gitleaks version
 MSG
