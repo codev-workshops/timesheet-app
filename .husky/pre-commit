@@ -1,0 +1,19 @@
+# Block commits that stage secrets. Bypass a false positive with `git commit --no-verify`,
+# or record it in .gitleaksignore (fingerprints are printed with each finding).
+if ! command -v gitleaks >/dev/null 2>&1; then
+  cat >&2 <<'MSG'
+pre-commit: gitleaks is not installed, so staged files cannot be scanned for secrets.
+
+Install gitleaks v8.19+ and retry the commit:
+  macOS:   brew install gitleaks
+  Windows: winget install gitleaks.gitleaks   (or: scoop install gitleaks)
+  Linux:   download a release from https://github.com/gitleaks/gitleaks/releases
+           and put the gitleaks binary on your PATH
+  Go:      go install github.com/zricethezav/gitleaks/v8@latest
+
+Then check it with: gitleaks version
+MSG
+  exit 1
+fi
+
+gitleaks git --pre-commit --staged --redact --no-banner --verbose
