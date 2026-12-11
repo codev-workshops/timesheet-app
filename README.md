@@ -239,6 +239,17 @@ An LLM result (`source: "llm"`, `keptExisting: false`) always replaces the store
 
 ## Development
 
+### Git Hooks (secrets detection)
+
+A [Husky](https://typicode.github.io/husky/) pre-commit hook scans staged files with [gitleaks](https://github.com/gitleaks/gitleaks) and blocks the commit if it finds a secret. CI runs the same scan in `.github/workflows/secret-scan.yml`.
+
+```bash
+npm install        # from the repo root; installs Husky and sets core.hooksPath to .husky/_
+gitleaks version   # needs gitleaks v8.20.0+ on your PATH (brew install gitleaks, or a release binary)
+```
+
+If gitleaks isn't installed, the hook stops the commit and prints install instructions. For a false positive, add the fingerprint the hook prints to `.gitleaksignore`; `git commit --no-verify` skips the hook.
+
 ### Backend Development
 ```bash
 cd backend
