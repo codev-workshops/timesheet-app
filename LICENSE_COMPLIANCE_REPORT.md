@@ -8,7 +8,7 @@ Audit of every npm dependency (direct and transitive, production and development
 
 ## Verdict
 
-**No copyleft (GPL, AGPL, LGPL, MPL, EPL, CDDL) or restrictive (non-commercial, source-available, `UNLICENSED`) licenses were found** in any of the 793 distinct packages. One shipped package, `png-js@1.1.0`, has no license in its `package.json`. It ships an MIT license file, so it is low risk. No dependency replacement is required.
+**No copyleft (GPL, AGPL, LGPL, MPL, EPL, CDDL) or restrictive (non-commercial, source-available, `UNLICENSED`) licenses were found** in any of the 794 distinct packages. One shipped package, `png-js@1.1.0`, has no license in its `package.json`. It ships an MIT license file, so it is low risk. No dependency replacement is required.
 
 ## Scope
 
@@ -18,7 +18,7 @@ Audit of every npm dependency (direct and transitive, production and development
 | Frontend (React SPA, bundled into the image) | [`sbom/frontend.cdx.json`](sbom/frontend.cdx.json) | 365 | 119 | 246 | 30 |
 | E2E tests (Playwright) | [`sbom/e2e.cdx.json`](sbom/e2e.cdx.json) | 6 | 0 | 6 | 3 |
 | Repo tooling (Husky) | [`sbom/root.cdx.json`](sbom/root.cdx.json) | 1 | 0 | 1 | 1 |
-| **Total (distinct `name@version`)** | | **793** | **350** | | |
+| **Total (distinct `name@version`)** | | **794** | **350** | | |
 
 "Production" means packages that `npm ci --only=production` installs, which is what the Dockerfile copies into the runtime image (backend) or what Vite can bundle into `dist/` (frontend). That includes the 72 optional packages of `sqlite3`'s `node-gyp` build toolchain. Development packages are used only to build, lint and test and are not distributed.
 
@@ -34,7 +34,7 @@ Distinct packages across all projects:
 
 | License | All | Production | Type | Obligation for commercial use |
 |---|---:|---:|---|---|
-| MIT | 645 | 288 | Permissive | Keep copyright and license notice |
+| MIT | 646 | 288 | Permissive | Keep copyright and license notice |
 | ISC | 65 | 37 | Permissive | Keep notice |
 | BSD-3-Clause | 29 | 13 | Permissive | Keep notice; no endorsement use of names |
 | Apache-2.0 | 26 | 3 | Permissive | Keep license (none of the 3 production packages ship a NOTICE file); patent grant |

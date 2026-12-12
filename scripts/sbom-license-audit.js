@@ -91,7 +91,7 @@ function audit(file) {
   const components = (bom.components || []).map((c) => {
     const license = licenseOf(c);
     return {
-      name: c.name,
+      name: c.group ? `${c.group}/${c.name}` : c.name,
       version: c.version,
       license,
       category: categoryOf(c),
