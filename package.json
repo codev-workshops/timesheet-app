@@ -1,5 +1,6 @@
 {
   "name": "timesheet-app",
+  "version": "0.0.0",
   "private": true,
   "description": "Repository tooling (git hooks) for the timesheet-app backend and frontend",
   "scripts": {
