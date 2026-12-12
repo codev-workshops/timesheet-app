@@ -20,28 +20,62 @@ const RESTRICTIVE = /\b(BUSL|Commons-Clause|CC-BY-NC|CC-BY-ND|Elastic|PolyForm|U
 function licenseOf(component) {
   const parts = (component.licenses || []).map((l) =>
     l.expression || (l.license && (l.license.id || l.license.name)));
-  return parts.filter(Boolean).join(' AND ') || null;
+  return [...new Set(parts.filter(Boolean))].join(' AND ') || null;
 }
 
-// Classify an SPDX expression. For OR choices the most permissive option wins;
-// for AND every term applies.
+const RANK = ['permissive', 'attribution', 'unknown', 'weak-copyleft', 'copyleft', 'restrictive'];
+
+function classifyTerm(term) {
+  const id = term.split(/\s+WITH\s+/i)[0];
+  if (RESTRICTIVE.test(id)) return 'restrictive';
+  if (/^(A?GPL|SSPL)/i.test(id)) return 'copyleft';
+  if (COPYLEFT.test(id)) return 'weak-copyleft';
+  if (ATTRIBUTION.has(id)) return 'attribution';
+  if (PERMISSIVE.has(id)) return 'permissive';
+  return 'unknown';
+}
+
+// Classify an SPDX expression (AND binds tighter than OR). For OR the most
+// permissive option wins; for AND the most restrictive term applies.
 function classify(expr) {
   if (!expr) return 'unknown';
-  const clean = expr.replace(/[()]/g, ' ').trim();
-  if (/\sOR\s/.test(clean)) {
-    const options = clean.split(/\s+OR\s+/).map(classify);
-    for (const c of ['permissive', 'attribution', 'weak-copyleft', 'copyleft', 'restrictive']) {
-      if (options.includes(c)) return c;
+  const tokens = expr.match(/\(|\)|[^\s()]+(?:\s+WITH\s+[^\s()]+)?/gi) || [];
+  let pos = 0;
+  const combine = (cats, pick) => RANK[pick(...cats.map((c) => RANK.indexOf(c)))];
+  function atom() {
+    if (tokens[pos] === '(') {
+      pos += 1;
+      const c = orExpr();
+      if (tokens[pos] === ')') pos += 1;
+      return c;
     }
-    return 'unknown';
+    const term = tokens[pos];
+    pos += 1;
+    return term ? classifyTerm(term) : 'unknown';
   }
-  const terms = clean.split(/\s+AND\s+/).map((t) => t.trim());
-  if (terms.some((t) => RESTRICTIVE.test(t))) return 'restrictive';
-  if (terms.some((t) => /^(A?GPL|SSPL)/i.test(t))) return 'copyleft';
-  if (terms.some((t) => COPYLEFT.test(t))) return 'weak-copyleft';
-  if (terms.some((t) => ATTRIBUTION.has(t))) return 'attribution';
-  if (terms.every((t) => PERMISSIVE.has(t))) return 'permissive';
-  return 'unknown';
+  function andExpr() {
+    const cats = [atom()];
+    while (/^AND$/i.test(tokens[pos] || '')) { pos += 1; cats.push(atom()); }
+    return combine(cats, Math.max);
+  }
+  function orExpr() {
+    const cats = [andExpr()];
+    while (/^OR$/i.test(tokens[pos] || '')) { pos += 1; cats.push(andExpr()); }
+    return combine(cats, Math.min);
+  }
+  const result = orExpr();
+  return pos === tokens.length ? result : 'unknown';
+}
+
+// Each entry in a component's `licenses` applies, so the most restrictive wins.
+function categoryOf(component) {
+  const cats = (component.licenses || []).map((l) => {
+    if (l.expression) return classify(l.expression);
+    const lic = l.license || {};
+    return classifyTerm(lic.id || lic.name || '');
+  });
+  if (cats.length === 0) return 'unknown';
+  return RANK[Math.max(...cats.map((c) => RANK.indexOf(c)))];
 }
 
 function prop(component, name) {
@@ -60,7 +94,7 @@ function audit(file) {
       name: c.name,
       version: c.version,
       license,
-      category: classify(license),
+      category: categoryOf(c),
       scope: prop(c, 'cdx:npm:package:development') === 'true' ? 'dev' : 'prod',
       relation: direct.has(c['bom-ref']) ? 'direct' : 'transitive',
       path: prop(c, 'cdx:npm:package:path'),
