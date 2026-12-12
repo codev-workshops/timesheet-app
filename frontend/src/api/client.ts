@@ -1,8 +1,10 @@
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
+import type { CategorizeWorkEntryResponse, CreateProjectRequest, Project, UpdateProjectRequest } from '../types/api';
 
 // Use empty string to make requests relative to the current origin
 // Vite proxy will forward /api requests to the backend
 const API_BASE_URL = '';
+const CATEGORIZE_TIMEOUT_MS = 30_000;
 
 class ApiClient {
   private client: AxiosInstance;
@@ -56,8 +58,10 @@ class ApiClient {
   }
 
   // Client endpoints
-  async getClients() {
-    const response = await this.client.get('/api/clients');
+  async getClients(includeArchived = false) {
+    const response = await this.client.get('/api/clients', {
+      params: includeArchived ? { includeArchived: 'true' } : {},
+    });
     return response.data;
   }
 
@@ -76,13 +80,18 @@ class ApiClient {
     return response.data;
   }
 
-  async deleteClient(id: number) {
+  async archiveClient(id: number) {
     const response = await this.client.delete(`/api/clients/${id}`);
     return response.data;
   }
 
-  async deleteAllClients() {
+  async archiveAllClients() {
     const response = await this.client.delete('/api/clients');
+    return response.data;
+  }
+
+  async restoreClient(id: number) {
+    const response = await this.client.post(`/api/clients/${id}/restore`);
     return response.data;
   }
 
@@ -110,6 +119,33 @@ class ApiClient {
 
   async deleteWorkEntry(id: number) {
     const response = await this.client.delete(`/api/work-entries/${id}`);
+    return response.data;
+  }
+
+  async categorizeWorkEntry(id: number): Promise<CategorizeWorkEntryResponse> {
+    // The backend may wait LLM_TIMEOUT_MS (default 10s) for the model, so allow longer than the default timeout.
+    const response = await this.client.post(`/api/work-entries/${id}/categorize`, undefined, { timeout: CATEGORIZE_TIMEOUT_MS });
+    return response.data;
+  }
+
+  // Project endpoints
+  async getProjects(): Promise<{ projects: Project[] }> {
+    const response = await this.client.get('/api/projects');
+    return response.data;
+  }
+
+  async createProject(projectData: CreateProjectRequest): Promise<{ message: string; project: Project }> {
+    const response = await this.client.post('/api/projects', projectData);
+    return response.data;
+  }
+
+  async updateProject(id: number, projectData: UpdateProjectRequest): Promise<{ message: string; project: Project }> {
+    const response = await this.client.put(`/api/projects/${id}`, projectData);
+    return response.data;
+  }
+
+  async deleteProject(id: number): Promise<{ message: string }> {
+    const response = await this.client.delete(`/api/projects/${id}`);
     return response.data;
   }
 

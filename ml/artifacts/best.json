@@ -1,0 +1,70 @@
+{
+  "selectedModel": "gradient_boosting",
+  "artifactPath": "ml/artifacts/best/model.json",
+  "selectionCriteria": {
+    "primary": "lowest validation mae",
+    "tieBreakers": [
+      "lowest validation rmse",
+      "simpler model (ridge < random_forest < gradient_boosting)"
+    ]
+  },
+  "metrics": {
+    "model": "gradient_boosting",
+    "mae": 0.344092,
+    "rmse": 0.433988,
+    "n_train": 256,
+    "n_test": 64,
+    "hyperparameters": {
+      "n_estimators": 300,
+      "max_depth": 1,
+      "learning_rate": 0.15,
+      "max_tfidf_features": 75
+    },
+    "test_size": 0.2,
+    "random_state": 42
+  },
+  "candidates": [
+    {
+      "model": "gradient_boosting",
+      "mae": 0.344092,
+      "rmse": 0.433988,
+      "n_train": 256,
+      "n_test": 64,
+      "hyperparameters": {
+        "n_estimators": 300,
+        "max_depth": 1,
+        "learning_rate": 0.15,
+        "max_tfidf_features": 75
+      },
+      "test_size": 0.2,
+      "random_state": 42
+    },
+    {
+      "model": "ridge",
+      "mae": 0.354661,
+      "rmse": 0.44743,
+      "n_train": 256,
+      "n_test": 64,
+      "hyperparameters": {
+        "alpha": 0.05,
+        "max_tfidf_features": 20
+      },
+      "test_size": 0.2,
+      "random_state": 42
+    },
+    {
+      "model": "random_forest",
+      "mae": 0.375996,
+      "rmse": 0.458829,
+      "n_train": 256,
+      "n_test": 64,
+      "hyperparameters": {
+        "n_estimators": 250,
+        "max_depth": 9,
+        "max_tfidf_features": 150
+      },
+      "test_size": 0.2,
+      "random_state": 42
+    }
+  ]
+}

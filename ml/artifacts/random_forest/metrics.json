@@ -1,0 +1,14 @@
+{
+  "model": "random_forest",
+  "mae": 0.375996,
+  "rmse": 0.458829,
+  "n_train": 256,
+  "n_test": 64,
+  "hyperparameters": {
+    "n_estimators": 250,
+    "max_depth": 9,
+    "max_tfidf_features": 150
+  },
+  "test_size": 0.2,
+  "random_state": 42
+}
