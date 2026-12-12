@@ -116,31 +116,54 @@ describe('Database Initialization', () => {
   });
 
   describe('closeDatabase', () => {
-    test('should close database connection', () => {
+    test('should close database connection', async () => {
       const db = getDatabase();
-      closeDatabase();
+      await closeDatabase();
 
       expect(db.close).toHaveBeenCalled();
       expect(consoleLogSpy).toHaveBeenCalledWith('Database connection closed');
     });
 
-    test('should handle close error gracefully', () => {
+    test('should handle close error gracefully', async () => {
       const db = getDatabase();
-      db.close.mockImplementation((callback) => callback(new Error('Close error')));
+      db.close.mockImplementationOnce((callback) => callback(new Error('Close error')));
 
-      closeDatabase();
+      await closeDatabase();
 
       expect(consoleErrorSpy).toHaveBeenCalledWith('Error closing database:', expect.any(Error));
     });
 
-    test('should handle multiple close calls safely', () => {
-      const db = getDatabase();
-      // Reset close mock to default behavior (no error)
-      db.close.mockImplementation((callback) => callback(null));
-      closeDatabase();
-      closeDatabase(); // Second call should not throw
+    test('should handle multiple close calls safely', async () => {
+      getDatabase();
+      await closeDatabase();
+      await closeDatabase(); // Second call should resolve immediately without error
 
       expect(consoleErrorSpy).not.toHaveBeenCalled();
+    });
+
+    test('should resolve immediately when closing before database is opened', async () => {
+      jest.resetModules();
+      jest.doMock('sqlite3', () => ({
+        verbose: jest.fn(() => ({
+          Database: jest.fn()
+        }))
+      }));
+
+      const { closeDatabase: closeUnopenedDb } = require('../../database/init');
+      await expect(closeUnopenedDb()).resolves.toBeUndefined();
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    });
+
+    test('should wait for in-progress close when called concurrently', async () => {
+      const db = getDatabase();
+      db.close.mockImplementationOnce((callback) => {
+        setTimeout(() => callback(null), 20);
+      });
+
+      await Promise.all([closeDatabase(), closeDatabase()]);
+
+      expect(db.close).toHaveBeenCalledTimes(1);
+      expect(consoleLogSpy).toHaveBeenCalledWith('Database connection closed');
     });
   });
 
