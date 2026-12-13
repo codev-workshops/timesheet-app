@@ -91,6 +91,8 @@ describe('HTTP metrics', () => {
 
     expect((await request(app).get(METRICS_PATH)).status).toBe(401);
     expect((await request(app).get(METRICS_PATH).set('Authorization', 'Bearer wrong!')).status).toBe(401);
+    expect((await request(app).get(METRICS_PATH).set('Authorization', 'Basic s3cret')).status).toBe(401);
     expect((await request(app).get(METRICS_PATH).set('Authorization', 'Bearer s3cret')).status).toBe(200);
+    expect((await request(app).get(METRICS_PATH).set('Authorization', 'bearer s3cret')).status).toBe(200);
   });
 });

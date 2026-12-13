@@ -36,8 +36,12 @@ function isAuthorized(req, token) {
   if (!token) {
     return true;
   }
-  const expected = Buffer.from(`Bearer ${token}`);
-  const actual = Buffer.from(req.get('authorization') || '');
+  const match = /^bearer\s+(.+)$/i.exec(req.get('authorization') || '');
+  if (!match) {
+    return false;
+  }
+  const expected = Buffer.from(token);
+  const actual = Buffer.from(match[1].trim());
   return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
 }
 
