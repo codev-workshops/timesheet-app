@@ -191,6 +191,7 @@ All authenticated endpoints require `Authorization: Bearer <token>` header.
 - Rate limiting on authentication endpoints (5 attempts per 15 minutes)
 - CORS protection
 - Helmet security headers
+- Observability: Winston JSON logs with per-request correlation IDs, Prometheus `/metrics`, OpenTelemetry tracing (see `backend/README.md`)
 - Input validation with Joi schemas
 - SQL injection protection with parameterized queries
 

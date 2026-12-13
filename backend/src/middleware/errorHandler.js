@@ -1,5 +1,23 @@
+const logger = require('../observability/logger');
+
+// Picks known fields only: body-parser errors carry the raw request body (e.g. credentials) in err.body.
+function summarizeError(err) {
+  return {
+    name: err.name,
+    message: err.message,
+    status: err.status,
+    code: err.code,
+    type: err.type,
+    stack: err.stack
+  };
+}
+
 function errorHandler(err, req, res, next) {
-  console.error('Error:', err);
+  if (err.isJoi) {
+    logger.warn('Request validation failed', { details: err.details.map(detail => detail.message) });
+  } else {
+    logger.log((err.status || 500) >= 500 ? 'error' : 'warn', 'Request failed', { error: summarizeError(err) });
+  }
 
   // Joi validation errors
   if (err.isJoi) {
