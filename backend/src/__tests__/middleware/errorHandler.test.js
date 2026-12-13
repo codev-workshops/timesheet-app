@@ -133,7 +133,9 @@ describe('Error Handler Middleware', () => {
 
       errorHandler(error, req, res, next);
 
-      expect(logger.log).toHaveBeenCalledWith('error', 'Request failed:', error);
+      expect(logger.log).toHaveBeenCalledWith('error', 'Request failed', {
+        error: expect.objectContaining({ name: 'Error', message: 'Test error', stack: error.stack })
+      });
     });
 
     test('should log client errors at warn level', () => {
@@ -142,7 +144,22 @@ describe('Error Handler Middleware', () => {
 
       errorHandler(error, req, res, next);
 
-      expect(logger.log).toHaveBeenCalledWith('warn', 'Request failed:', error);
+      expect(logger.log).toHaveBeenCalledWith('warn', 'Request failed', {
+        error: expect.objectContaining({ message: 'Not found', status: 404 })
+      });
+    });
+
+    test('should not log the raw request body attached to body-parser errors', () => {
+      const error = new SyntaxError('Unexpected token');
+      error.status = 400;
+      error.type = 'entity.parse.failed';
+      error.body = '{"password":"secret"';
+
+      errorHandler(error, req, res, next);
+
+      const [, , meta] = logger.log.mock.calls[0];
+      expect(meta.error).not.toHaveProperty('body');
+      expect(JSON.stringify(meta)).not.toContain('secret');
     });
 
     test('should log only validation messages for Joi errors, not the request payload', () => {
