@@ -1,4 +1,5 @@
 const { errorHandler } = require('../../middleware/errorHandler');
+const logger = require('../../observability/logger');
 
 describe('Error Handler Middleware', () => {
   let req, res, next;
@@ -11,8 +12,8 @@ describe('Error Handler Middleware', () => {
     };
     next = jest.fn();
     
-    // Mock console.error to avoid cluttering test output
-    jest.spyOn(console, 'error').mockImplementation(() => {});
+    jest.spyOn(logger, 'log').mockImplementation(() => {});
+    jest.spyOn(logger, 'warn').mockImplementation(() => {});
   });
 
   afterEach(() => {
@@ -126,13 +127,34 @@ describe('Error Handler Middleware', () => {
     });
   });
 
-  describe('Console Logging', () => {
-    test('should log error to console', () => {
+  describe('Logging', () => {
+    test('should log server errors at error level', () => {
       const error = new Error('Test error');
-      
+
       errorHandler(error, req, res, next);
 
-      expect(console.error).toHaveBeenCalledWith('Error:', error);
+      expect(logger.log).toHaveBeenCalledWith('error', 'Request failed:', error);
+    });
+
+    test('should log client errors at warn level', () => {
+      const error = new Error('Not found');
+      error.status = 404;
+
+      errorHandler(error, req, res, next);
+
+      expect(logger.log).toHaveBeenCalledWith('warn', 'Request failed:', error);
+    });
+
+    test('should log only validation messages for Joi errors, not the request payload', () => {
+      const joiError = {
+        isJoi: true,
+        details: [{ message: 'Name is required' }],
+        _original: { password: 'secret' }
+      };
+
+      errorHandler(joiError, req, res, next);
+
+      expect(logger.warn).toHaveBeenCalledWith('Request validation failed', { details: ['Name is required'] });
     });
   });
 });

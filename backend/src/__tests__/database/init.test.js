@@ -1,3 +1,6 @@
+const mockLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), log: jest.fn() };
+jest.mock('../../observability/logger', () => mockLogger);
+
 const sqlite3 = require('sqlite3');
 const { getDatabase, initializeDatabase, closeDatabase } = require('../../database/init');
 
@@ -22,19 +25,17 @@ jest.mock('sqlite3', () => {
 });
 
 describe('Database Initialization', () => {
-  let consoleLogSpy, consoleErrorSpy;
+  let consoleLogSpy, consoleErrorSpy; // logger.info / logger.error mocks
 
   beforeEach(() => {
-    consoleLogSpy = jest.spyOn(console, 'log').mockImplementation();
-    consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
+    consoleLogSpy = mockLogger.info;
+    consoleErrorSpy = mockLogger.error;
     
     // Reset the database singleton
     jest.resetModules();
   });
 
   afterEach(() => {
-    consoleLogSpy.mockRestore();
-    consoleErrorSpy.mockRestore();
     jest.clearAllMocks();
   });
 

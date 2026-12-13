@@ -1,5 +1,11 @@
+const logger = require('../observability/logger');
+
 function errorHandler(err, req, res, next) {
-  console.error('Error:', err);
+  if (err.isJoi) {
+    logger.warn('Request validation failed', { details: err.details.map(detail => detail.message) });
+  } else {
+    logger.log((err.status || 500) >= 500 ? 'error' : 'warn', 'Request failed:', err);
+  }
 
   // Joi validation errors
   if (err.isJoi) {

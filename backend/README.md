@@ -100,3 +100,40 @@ x-user-email: user@company.com
 ## Health Check
 
 The API includes a health check endpoint at `/health` that returns server status and timestamp.
+
+## Observability
+
+### Structured logging
+Logs are written to stdout as JSON by Winston (`src/observability/logger.js`). Every request gets a correlation ID: an incoming `x-correlation-id` (or `x-request-id`) header is reused when it matches `[A-Za-z0-9._:-]{1,128}`, otherwise a UUID is generated. The ID is returned in the `x-correlation-id` response header and added to every log line written while handling the request, together with the OpenTelemetry `traceId`/`spanId`. Each request also produces one `HTTP request completed` entry with method, route, status code and duration.
+
+```json
+{"level":"info","message":"HTTP request completed","correlationId":"9f1c...","traceId":"c6ba...","spanId":"c62a...","method":"POST","route":"/api/clients","statusCode":201,"durationMs":9.6,"service":"timesheet-backend","timestamp":"..."}
+```
+
+Set the level with `LOG_LEVEL` (`error`, `warn`, `info`, `debug`).
+
+### Prometheus metrics
+`GET /metrics` exposes Prometheus metrics via `prom-client`. It is mounted before the rate limiter and is not itself counted. Set `METRICS_AUTH_TOKEN` to require `Authorization: Bearer <token>`.
+
+| Metric | Type | Labels |
+| --- | --- | --- |
+| `http_requests_total` | counter | `method`, `route`, `status_code` |
+| `http_request_duration_seconds` | histogram | `method`, `route`, `status_code` |
+| `http_request_errors_total` | counter (5xx only) | `method`, `route`, `status_code` |
+
+Default Node.js process metrics (CPU, memory, event loop lag, GC) are included. `route` is the Express route template (e.g. `/api/clients/:id`), or `unmatched` for 404s. Example queries:
+
+```promql
+sum(rate(http_requests_total[5m]))                                   # request rate
+sum(rate(http_request_errors_total[5m])) / sum(rate(http_requests_total[5m]))  # error rate
+histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket[5m])))  # p95 latency
+```
+
+### OpenTelemetry tracing
+`src/tracing.js` starts the OpenTelemetry Node SDK with HTTP and Express auto-instrumentation before Express loads. Configure it with the standard `OTEL_*` variables:
+
+- `OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318` exports spans over OTLP/HTTP. Without an exporter or endpoint, spans are still created (so logs carry trace IDs) but not exported.
+- `OTEL_TRACES_EXPORTER=console` prints spans to stdout for debugging.
+- `OTEL_SERVICE_NAME` (default `timesheet-backend`), `OTEL_SDK_DISABLED=true` to turn tracing off.
+
+`/health` and `/metrics` are not traced.
