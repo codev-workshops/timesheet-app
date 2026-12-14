@@ -48,7 +48,7 @@ const WorkEntriesPage: React.FC = () => {
     date: new Date(),
   });
   const [error, setError] = useState('');
-  const [categorizingId, setCategorizingId] = useState<number | null>(null);
+  const [categorizingIds, setCategorizingIds] = useState<Set<number>>(() => new Set());
 
   const queryClient = useQueryClient();
 
@@ -103,7 +103,11 @@ const WorkEntriesPage: React.FC = () => {
     mutationFn: (id: number) => apiClient.categorizeWorkEntry(id),
     onMutate: (id: number) => {
       setError('');
-      setCategorizingId(id);
+      setCategorizingIds((prev) => {
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['workEntries'] });
@@ -112,8 +116,12 @@ const WorkEntriesPage: React.FC = () => {
       const error = err as { response?: { data?: { error?: string } } };
       setError(error.response?.data?.error || 'Failed to categorize work entry');
     },
-    onSettled: () => {
-      setCategorizingId(null);
+    onSettled: (_data, _error, id) => {
+      setCategorizingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     },
   });
 
@@ -304,9 +312,9 @@ const WorkEntriesPage: React.FC = () => {
                                 color="secondary"
                                 size="small"
                                 aria-label="Categorize"
-                                disabled={!entry.description?.trim() || categorizingId === entry.id}
+                                disabled={!entry.description?.trim() || categorizingIds.has(entry.id)}
                               >
-                                {categorizingId === entry.id ? (
+                                {categorizingIds.has(entry.id) ? (
                                   <CircularProgress size={18} />
                                 ) : (
                                   <AutoAwesomeIcon />
