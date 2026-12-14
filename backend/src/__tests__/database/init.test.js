@@ -171,7 +171,7 @@ describe('Database Initialization', () => {
       expect(clientTableQuery[0]).toContain('FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE');
     });
 
-    test('work_entries table should have foreign keys', async () => {
+    test('work_entries table should have foreign keys and categorization columns', async () => {
       const db = getDatabase();
       await initializeDatabase();
 
@@ -180,6 +180,8 @@ describe('Database Initialization', () => {
       );
 
       expect(workEntriesQuery).toBeDefined();
+      expect(workEntriesQuery[0]).toContain('category TEXT');
+      expect(workEntriesQuery[0]).toContain('summary TEXT');
       expect(workEntriesQuery[0]).toContain('FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE');
       expect(workEntriesQuery[0]).toContain('FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE');
     });
