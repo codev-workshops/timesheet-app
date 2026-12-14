@@ -180,6 +180,8 @@ describe('Database Initialization', () => {
       );
 
       expect(workEntriesQuery).toBeDefined();
+      expect(workEntriesQuery[0]).toContain('category TEXT');
+      expect(workEntriesQuery[0]).toContain('summary TEXT');
       expect(workEntriesQuery[0]).toContain('FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE');
       expect(workEntriesQuery[0]).toContain('FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE');
     });

@@ -23,9 +23,11 @@ import {
   Select,
   MenuItem,
   Chip,
+  Tooltip,
 } from '@mui/material';
 import {
   Add as AddIcon,
+  AutoAwesome as AutoAwesomeIcon,
   Edit as EditIcon,
   Delete as DeleteIcon,
 } from '@mui/icons-material';
@@ -46,6 +48,7 @@ const WorkEntriesPage: React.FC = () => {
     date: new Date(),
   });
   const [error, setError] = useState('');
+  const [categorizingIds, setCategorizingIds] = useState<Set<number>>(() => new Set());
 
   const queryClient = useQueryClient();
 
@@ -93,6 +96,32 @@ const WorkEntriesPage: React.FC = () => {
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
       setError(error.response?.data?.error || 'Failed to delete work entry');
+    },
+  });
+
+  const categorizeMutation = useMutation({
+    mutationFn: (id: number) => apiClient.categorizeWorkEntry(id),
+    onMutate: (id: number) => {
+      setError('');
+      setCategorizingIds((prev) => {
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['workEntries'] });
+    },
+    onError: (err: unknown) => {
+      const error = err as { response?: { data?: { error?: string } } };
+      setError(error.response?.data?.error || 'Failed to categorize work entry');
+    },
+    onSettled: (_data, _error, id) => {
+      setCategorizingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     },
   });
 
@@ -251,8 +280,48 @@ const WorkEntriesPage: React.FC = () => {
                           ) : (
                             <Chip label="No description" size="small" variant="outlined" />
                           )}
+                          {(entry.category || entry.summary) && (
+                            <Box display="flex" alignItems="center" flexWrap="wrap" gap={1} mt={0.5}>
+                              {entry.category && (
+                                <Chip
+                                  label={entry.category}
+                                  size="small"
+                                  color="secondary"
+                                  variant="outlined"
+                                />
+                              )}
+                              {entry.summary && (
+                                <Typography variant="caption" color="text.secondary">
+                                  {entry.summary}
+                                </Typography>
+                              )}
+                            </Box>
+                          )}
                         </TableCell>
                         <TableCell align="right">
+                          <Tooltip
+                            title={
+                              entry.description?.trim()
+                                ? 'Categorize'
+                                : 'Add a description to categorize'
+                            }
+                          >
+                            <span>
+                              <IconButton
+                                onClick={() => categorizeMutation.mutate(entry.id)}
+                                color="secondary"
+                                size="small"
+                                aria-label="Categorize"
+                                disabled={!entry.description?.trim() || categorizingIds.has(entry.id)}
+                              >
+                                {categorizingIds.has(entry.id) ? (
+                                  <CircularProgress size={18} />
+                                ) : (
+                                  <AutoAwesomeIcon />
+                                )}
+                              </IconButton>
+                            </span>
+                          </Tooltip>
                           <IconButton
                             onClick={() => handleOpen(entry)}
                             color="primary"

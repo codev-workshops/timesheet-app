@@ -1,9 +1,20 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const { getDatabase } = require('../database/init');
 const { authenticateUser } = require('../middleware/auth');
 const { workEntrySchema, updateWorkEntrySchema } = require('../validation/schemas');
+const { categorizeEntry } = require('../services/llmCategorizer');
 
 const router = express.Router();
+
+const categorizeLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 10,
+  keyGenerator: (req) => req.userEmail,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many categorization requests. Please try again in a minute.' }
+});
 
 // All routes require authentication
 router.use(authenticateUser);
@@ -14,7 +25,7 @@ router.get('/', (req, res) => {
   const db = getDatabase();
   
   let query = `
-    SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+    SELECT we.id, we.client_id, we.hours, we.description, we.category, we.summary, we.date,
            we.created_at, we.updated_at, c.name as client_name
     FROM work_entries we
     JOIN clients c ON we.client_id = c.id
@@ -55,7 +66,7 @@ router.get('/:id', (req, res) => {
   const db = getDatabase();
   
   db.get(
-    `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+    `SELECT we.id, we.client_id, we.hours, we.description, we.category, we.summary, we.date,
             we.created_at, we.updated_at, c.name as client_name
      FROM work_entries we
      JOIN clients c ON we.client_id = c.id
@@ -113,7 +124,7 @@ router.post('/', (req, res, next) => {
 
             // Return the created work entry with client name
             db.get(
-              `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+              `SELECT we.id, we.client_id, we.hours, we.description, we.category, we.summary, we.date,
                       we.created_at, we.updated_at, c.name as client_name
                FROM work_entries we
                JOIN clients c ON we.client_id = c.id
@@ -230,7 +241,7 @@ router.put('/:id', (req, res, next) => {
 
             // Return updated work entry with client name
             db.get(
-              `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+              `SELECT we.id, we.client_id, we.hours, we.description, we.category, we.summary, we.date,
                       we.created_at, we.updated_at, c.name as client_name
                FROM work_entries we
                JOIN clients c ON we.client_id = c.id
@@ -254,6 +265,69 @@ router.put('/:id', (req, res, next) => {
     );
   } catch (error) {
     next(error);
+  }
+});
+
+// Categorize and summarize work entry via LLM
+router.post('/:id/categorize', categorizeLimiter, async (req, res) => {
+  const workEntryId = parseInt(req.params.id);
+
+  if (isNaN(workEntryId)) {
+    return res.status(400).json({ error: 'Invalid work entry ID' });
+  }
+
+  const db = getDatabase();
+
+  const dbGet = (query, params) =>
+    new Promise((resolve, reject) => {
+      db.get(query, params, (err, row) => {
+        if (err) return reject(err);
+        resolve(row);
+      });
+    });
+
+  const dbRun = (query, params) =>
+    new Promise((resolve, reject) => {
+      db.run(query, params, function(err) {
+        if (err) return reject(err);
+        resolve(this);
+      });
+    });
+
+  try {
+    const entry = await dbGet(
+      'SELECT id, description FROM work_entries WHERE id = ? AND user_email = ?',
+      [workEntryId, req.userEmail]
+    );
+
+    if (!entry) {
+      return res.status(404).json({ error: 'Work entry not found' });
+    }
+
+    if (!entry.description || !entry.description.trim()) {
+      return res.status(400).json({ error: 'Work entry description is required for categorization' });
+    }
+
+    const { category, summary } = await categorizeEntry(entry.description);
+
+    await dbRun(
+      'UPDATE work_entries SET category = ?, summary = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_email = ?',
+      [category, summary, workEntryId, req.userEmail]
+    );
+
+    const updatedRow = await dbGet(
+      `SELECT we.id, we.client_id, we.hours, we.description, we.category, we.summary, we.date,
+              we.created_at, we.updated_at, c.name as client_name
+       FROM work_entries we
+       JOIN clients c ON we.client_id = c.id
+       WHERE we.id = ? AND we.user_email = ?`,
+      [workEntryId, req.userEmail]
+    );
+
+    res.json({ workEntry: updatedRow });
+  } catch (err) {
+    console.error('Database error:', err);
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
