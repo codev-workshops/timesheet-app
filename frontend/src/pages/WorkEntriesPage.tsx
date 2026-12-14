@@ -55,6 +55,7 @@ const WorkEntriesPage: React.FC = () => {
     date: new Date(),
   });
   const [error, setError] = useState('');
+  const [pendingCategorizeIds, setPendingCategorizeIds] = useState<Set<number>>(() => new Set());
 
   const queryClient = useQueryClient();
 
@@ -107,6 +108,13 @@ const WorkEntriesPage: React.FC = () => {
 
   const categorizeMutation = useMutation({
     mutationFn: (id: number) => apiClient.categorizeWorkEntry(id),
+    onMutate: (id: number) => {
+      setPendingCategorizeIds((prev) => {
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+    },
     onSuccess: () => {
       setError('');
       queryClient.invalidateQueries({ queryKey: ['workEntries'] });
@@ -114,6 +122,13 @@ const WorkEntriesPage: React.FC = () => {
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
       setError(error.response?.data?.error || 'Failed to categorize work entry');
+    },
+    onSettled: (_data, _error, id: number) => {
+      setPendingCategorizeIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     },
   });
 
@@ -315,10 +330,10 @@ const WorkEntriesPage: React.FC = () => {
                                 disabled={
                                   !entry.description ||
                                   !entry.description.trim() ||
-                                  (categorizeMutation.isPending && categorizeMutation.variables === entry.id)
+                                  pendingCategorizeIds.has(entry.id)
                                 }
                               >
-                                {categorizeMutation.isPending && categorizeMutation.variables === entry.id ? (
+                                {pendingCategorizeIds.has(entry.id) ? (
                                   <CircularProgress size={18} />
                                 ) : (
                                   <AutoAwesomeIcon fontSize="small" />
