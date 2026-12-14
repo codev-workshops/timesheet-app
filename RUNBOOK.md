@@ -107,9 +107,11 @@ Open an incident issue using the matching template in `.github/ISSUE_TEMPLATE/`:
    ```bash
    docker stop <container>
    ```
-2. Back up the current database file before making any changes:
+2. Back up the entire `/app/data` directory (including any `-wal`/`-shm` sidecar files if WAL mode is enabled) before making any changes:
    ```bash
-   docker cp <container>:/app/data/timesheet.db "./timesheet-backup-$(date +%Y%m%d-%H%M%S).db"
+   BACKUP_DIR="./timesheet-backup-$(date +%Y%m%d-%H%M%S)"
+   mkdir -p "$BACKUP_DIR"
+   docker cp <container>:/app/data/. "$BACKUP_DIR/"
    ```
 3. If the crash started immediately after a deployment, inspect the stopped container's existing volume/bind mount and `DATABASE_PATH`, rename the stopped container to preserve it for forensics without a name collision, and roll back to the last known-good image tag using the **exact same data mount** (restore the pre-deploy database backup first if a partial or incompatible schema change occurred):
    ```bash
@@ -143,7 +145,7 @@ docker inspect --format '{{json .Mounts}}' <container>
 docker run --rm -v timesheet-data:/app/data alpine ls -la /app/data
 
 # Inspect applied migrations on a host copy of the DB
-sqlite3 ./timesheet-backup-*.db "SELECT version, name, applied_at FROM schema_migrations ORDER BY version;"
+sqlite3 "$BACKUP_DIR/timesheet.db" "SELECT version, name, applied_at FROM schema_migrations ORDER BY version;"
 ```
 
 #### Resolution
@@ -563,25 +565,27 @@ node scripts/sbom-license-audit.js --json sbom/*.cdx.json > /tmp/license-audit.j
 #### Immediate Mitigation
 1. **Restrict network exposure immediately:** Confirm the service is not publicly reachable. Place it behind a VPN, private network, or authenticating reverse proxy (e.g., SSO/OAuth2 proxy that strips client-supplied `x-user-email` and injects a verified identity header).
 2. **Block offending source IPs** at the reverse proxy, firewall, or load balancer.
-3. **Preserve evidence before cleanup:** Export access logs and take a read-only snapshot of the SQLite database:
+3. **Preserve evidence before cleanup:** Export access logs and copy the entire `/app/data` directory (including any `-wal`/`-shm` sidecar files so uncheckpointed WAL commits are preserved):
    ```bash
-   docker logs <container> > "/var/backups/timesheet-auth-incident-$(date +%Y%m%d-%H%M%S).log" 2>&1
-   docker cp <container>:/app/data/timesheet.db "/var/backups/timesheet-auth-incident-$(date +%Y%m%d-%H%M%S).db"
+   INCIDENT_DIR="/var/backups/timesheet-auth-incident-$(date +%Y%m%d-%H%M%S)"
+   mkdir -p "$INCIDENT_DIR"
+   docker logs <container> > "$INCIDENT_DIR/container.log" 2>&1
+   docker cp <container>:/app/data/. "$INCIDENT_DIR/"
    ```
 4. If non-Docker (`backend/src/server.js`), tighten `LOGIN_RATE_LIMIT_MAX` (e.g., `LOGIN_RATE_LIMIT_MAX=5`) to slow account auto-creation while investigating.
 
 #### Root-Cause Diagnosis Commands
 ```bash
 # List recently created users (check for bulk auto-creation or unexpected domains)
-sqlite3 /var/backups/timesheet-auth-incident-*.db \
+sqlite3 "$INCIDENT_DIR/timesheet.db" \
   "SELECT email, created_at FROM users ORDER BY created_at DESC LIMIT 50;"
 
 # Count users created per hour to spot enumeration/auto-creation bursts
-sqlite3 /var/backups/timesheet-auth-incident-*.db \
+sqlite3 "$INCIDENT_DIR/timesheet.db" \
   "SELECT strftime('%Y-%m-%d %H:00', created_at) AS hour, COUNT(*) AS new_users FROM users GROUP BY hour ORDER BY hour DESC LIMIT 24;"
 
 # Check for recently archived clients (remember: DELETE /api/clients archives ALL clients globally)
-sqlite3 /var/backups/timesheet-auth-incident-*.db \
+sqlite3 "$INCIDENT_DIR/timesheet.db" \
   "SELECT id, name, archived_at, updated_at FROM clients WHERE archived_at IS NOT NULL ORDER BY archived_at DESC LIMIT 30;"
 
 # Audit login attempts and destructive API calls in morgan access logs
