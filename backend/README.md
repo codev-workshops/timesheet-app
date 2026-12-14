@@ -29,6 +29,7 @@ A Node.js/Express backend API for employee time tracking application with SQLite
 - `POST /api/work-entries` - Create new work entry
 - `GET /api/work-entries/:id` - Get specific work entry
 - `PUT /api/work-entries/:id` - Update work entry
+- `POST /api/work-entries/:id/categorize` - Categorize and summarize a work entry using an OpenAI-compatible LLM
 - `DELETE /api/work-entries/:id` - Delete work entry
 
 ### Reports
@@ -87,9 +88,43 @@ x-user-email: user@company.com
 - `user_email` (TEXT, FOREIGN KEY)
 - `hours` (DECIMAL)
 - `description` (TEXT)
+- `category` (TEXT)
+- `summary` (TEXT)
 - `date` (DATE)
 - `created_at` (DATETIME)
 - `updated_at` (DATETIME)
+
+## LLM Categorization
+
+Work entries with a non-empty description can be categorized and summarized via an OpenAI-compatible chat completions API (`POST {LLM_BASE_URL}/chat/completions`).
+
+### Environment Variables
+- `LLM_API_KEY` - API key for the OpenAI-compatible provider (required for live LLM calls)
+- `LLM_BASE_URL` - Base URL for the API (default: `https://api.openai.com/v1`)
+- `LLM_MODEL` - Model identifier (default: `gpt-4o-mini`)
+
+### Endpoint
+- `POST /api/work-entries/:id/categorize`
+  - Requires `x-user-email` authentication header and a non-empty `description` on the work entry (returns `400` if empty, `404` if not found).
+  - Persists `category` and `summary` on `work_entries` and returns `{ "workEntry": { ... } }`.
+
+### Categories
+The model is prompted to return strict JSON `{ "category", "summary" }` using one of the fixed categories:
+- `development`
+- `meeting`
+- `review`
+- `admin`
+- `support`
+- `other`
+
+Unknown categories returned by the model are coerced to `other`.
+
+### Rate Limiting
+- Limited to **10 requests per minute per user** (keyed by `x-user-email`).
+- Exceeding the limit returns HTTP `429` with `{ "error": "Too many categorization requests. Please try again in a minute." }`.
+
+### Fallback Behavior
+If `LLM_API_KEY` is unset, or if the LLM request fails, times out (10 seconds), or returns unparseable JSON, the service logs the failure and falls back to `{ "category": "other", "summary": "<original description>" }` (truncated to 200 characters) instead of failing the request.
 
 ## Development
 

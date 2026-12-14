@@ -2,11 +2,13 @@ const request = require('supertest');
 const express = require('express');
 const workEntryRoutes = require('../../routes/workEntries');
 const { getDatabase } = require('../../database/init');
+const { categorizeEntry } = require('../../services/llmCategorizer');
 
 jest.mock('../../database/init');
+jest.mock('../../services/llmCategorizer');
 jest.mock('../../middleware/auth', () => ({
   authenticateUser: (req, res, next) => {
-    req.userEmail = 'test@example.com';
+    req.userEmail = req.headers['x-user-email'] || 'test@example.com';
     next();
   }
 }));
@@ -583,6 +585,191 @@ describe('Work Entry Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body.message).toBe('Work entry updated successfully');
+    });
+  });
+
+  describe('POST /api/work-entries/:id/categorize', () => {
+    test('should categorize work entry and persist category and summary', async () => {
+      const updatedEntry = {
+        id: 1,
+        client_id: 1,
+        hours: 3,
+        description: 'Implemented API rate limiting',
+        category: 'development',
+        summary: 'Implemented API rate limiting',
+        date: '2024-03-01',
+        client_name: 'Client A'
+      };
+
+      categorizeEntry.mockResolvedValue({
+        category: 'development',
+        summary: 'Implemented API rate limiting'
+      });
+
+      let getCall = 0;
+      mockDb.get.mockImplementation((query, params, callback) => {
+        getCall++;
+        if (getCall === 1) {
+          callback(null, { id: 1, description: 'Implemented API rate limiting' });
+        } else {
+          callback(null, updatedEntry);
+        }
+      });
+
+      mockDb.run.mockImplementation((query, params, callback) => {
+        callback(null);
+      });
+
+      const response = await request(app)
+        .post('/api/work-entries/1/categorize')
+        .set('x-user-email', 'cat-success@example.com');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ workEntry: updatedEntry });
+      expect(categorizeEntry).toHaveBeenCalledWith('Implemented API rate limiting');
+      expect(mockDb.run).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE work_entries SET category = ?, summary = ?'),
+        ['development', 'Implemented API rate limiting', 1, 'cat-success@example.com'],
+        expect.any(Function)
+      );
+    });
+
+    test('should persist fallback category and summary when categorizer falls back', async () => {
+      const fallbackEntry = {
+        id: 2,
+        client_id: 1,
+        hours: 2,
+        description: 'Client onboarding call',
+        category: 'other',
+        summary: 'Client onboarding call',
+        date: '2024-03-02',
+        client_name: 'Client A'
+      };
+
+      categorizeEntry.mockResolvedValue({
+        category: 'other',
+        summary: 'Client onboarding call'
+      });
+
+      let getCall = 0;
+      mockDb.get.mockImplementation((query, params, callback) => {
+        getCall++;
+        if (getCall === 1) {
+          callback(null, { id: 2, description: 'Client onboarding call' });
+        } else {
+          callback(null, fallbackEntry);
+        }
+      });
+
+      mockDb.run.mockImplementation((query, params, callback) => {
+        callback(null);
+      });
+
+      const response = await request(app)
+        .post('/api/work-entries/2/categorize')
+        .set('x-user-email', 'cat-fallback@example.com');
+
+      expect(response.status).toBe(200);
+      expect(response.body.workEntry.category).toBe('other');
+      expect(response.body.workEntry.summary).toBe('Client onboarding call');
+    });
+
+    test('should return 400 when work entry description is empty or null', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, { id: 3, description: null });
+      });
+
+      const response = await request(app)
+        .post('/api/work-entries/3/categorize')
+        .set('x-user-email', 'cat-empty@example.com');
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: 'Work entry description is required for categorization' });
+      expect(categorizeEntry).not.toHaveBeenCalled();
+    });
+
+    test('should return 400 for invalid work entry ID', async () => {
+      const response = await request(app)
+        .post('/api/work-entries/invalid/categorize')
+        .set('x-user-email', 'cat-invalid@example.com');
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: 'Invalid work entry ID' });
+    });
+
+    test('should return 404 when work entry is not found', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, null);
+      });
+
+      const response = await request(app)
+        .post('/api/work-entries/999/categorize')
+        .set('x-user-email', 'cat-notfound@example.com');
+
+      expect(response.status).toBe(404);
+      expect(response.body).toEqual({ error: 'Work entry not found' });
+    });
+
+    test('should return 500 on database error', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(new Error('DB failure'), null);
+      });
+
+      const response = await request(app)
+        .post('/api/work-entries/1/categorize')
+        .set('x-user-email', 'cat-dberr@example.com');
+
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({ error: 'Internal server error' });
+    });
+
+    test('should return 429 after 10 requests per minute for the same user', async () => {
+      categorizeEntry.mockResolvedValue({
+        category: 'meeting',
+        summary: 'Standup sync'
+      });
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        if (query.includes('JOIN clients')) {
+          callback(null, {
+            id: 1,
+            client_id: 1,
+            hours: 1,
+            description: 'Standup sync',
+            category: 'meeting',
+            summary: 'Standup sync',
+            date: '2024-03-01',
+            client_name: 'Client A'
+          });
+        } else {
+          callback(null, { id: 1, description: 'Standup sync' });
+        }
+      });
+
+      mockDb.run.mockImplementation((query, params, callback) => {
+        callback(null);
+      });
+
+      for (let i = 0; i < 10; i++) {
+        const res = await request(app)
+          .post('/api/work-entries/1/categorize')
+          .set('x-user-email', 'rate-limited@example.com');
+        expect(res.status).toBe(200);
+      }
+
+      const blockedRes = await request(app)
+        .post('/api/work-entries/1/categorize')
+        .set('x-user-email', 'rate-limited@example.com');
+
+      expect(blockedRes.status).toBe(429);
+      expect(blockedRes.body).toEqual({
+        error: 'Too many categorization requests. Please try again in a minute.'
+      });
+
+      const otherUserRes = await request(app)
+        .post('/api/work-entries/1/categorize')
+        .set('x-user-email', 'other-user@example.com');
+      expect(otherUserRes.status).toBe(200);
     });
   });
 });
