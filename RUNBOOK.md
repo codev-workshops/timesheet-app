@@ -111,11 +111,18 @@ Open an incident issue using the matching template in `.github/ISSUE_TEMPLATE/`:
    ```bash
    docker cp <container>:/app/data/timesheet.db "./timesheet-backup-$(date +%Y%m%d-%H%M%S).db"
    ```
-3. If the crash started immediately after a deployment, roll back to the last known-good image tag and restore the pre-deploy database backup if a partial or incompatible schema change occurred:
+3. If the crash started immediately after a deployment, inspect the stopped container's existing volume/bind mount and `DATABASE_PATH`, rename the stopped container to preserve it for forensics without a name collision, and roll back to the last known-good image tag using the **exact same data mount** (restore the pre-deploy database backup first if a partial or incompatible schema change occurred):
    ```bash
-   docker run -d --name timesheet-app \
+   # Confirm the existing data mount and DATABASE_PATH before recreating
+   docker inspect --format '{{json .Mounts}} {{json .Config.Env}}' <container>
+
+   # Free the container name while keeping the stopped container for investigation
+   docker rename <container> "<container>-failed-$(date +%Y%m%d-%H%M%S)"
+
+   # Recreate with the deployment's actual volume/bind mount and DATABASE_PATH
+   docker run -d --name <container> \
      -p 3001:3001 \
-     -v timesheet-data:/app/data \
+     -v <existing-volume-or-host-path>:/app/data \
      -e DATABASE_PATH=/app/data/timesheet.db \
      <previous-known-good-image>
    ```
