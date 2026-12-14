@@ -30,6 +30,7 @@ A Node.js/Express backend API for employee time tracking application with SQLite
 - `GET /api/work-entries/:id` - Get specific work entry
 - `PUT /api/work-entries/:id` - Update work entry
 - `DELETE /api/work-entries/:id` - Delete work entry
+- `POST /api/work-entries/:id/categorize` - Categorize and summarize a work entry description using an LLM
 
 ### Reports
 - `GET /api/reports/client/:clientId` - Get hourly report for specific client
@@ -87,9 +88,19 @@ x-user-email: user@company.com
 - `user_email` (TEXT, FOREIGN KEY)
 - `hours` (DECIMAL)
 - `description` (TEXT)
+- `category` (TEXT) - `dev`, `qa`, `product`, or `sales`
+- `summary` (TEXT)
 - `date` (DATE)
 - `created_at` (DATETIME)
 - `updated_at` (DATETIME)
+
+## Environment Variables
+
+- `PORT` - Server port (default: `3001`)
+- `FRONTEND_URL` - Allowed CORS origin (default: `http://localhost:5173`)
+- `OPENAI_API_KEY` - API key used by `POST /api/work-entries/:id/categorize` (returns `503` if unset)
+- `LLM_MODEL` - Chat completions model name (default: `gpt-4o-mini`)
+- `OPENAI_BASE_URL` - Optional OpenAI-compatible API base URL (default: `https://api.openai.com/v1`)
 
 ## Development
 

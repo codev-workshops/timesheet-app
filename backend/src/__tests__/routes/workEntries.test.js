@@ -2,8 +2,16 @@ const request = require('supertest');
 const express = require('express');
 const workEntryRoutes = require('../../routes/workEntries');
 const { getDatabase } = require('../../database/init');
+const { categorizeDescription, LlmConfigurationError, LlmServiceError } = require('../../services/llmCategorizer');
 
 jest.mock('../../database/init');
+jest.mock('../../services/llmCategorizer', () => {
+  const actual = jest.requireActual('../../services/llmCategorizer');
+  return {
+    ...actual,
+    categorizeDescription: jest.fn()
+  };
+});
 jest.mock('../../middleware/auth', () => ({
   authenticateUser: (req, res, next) => {
     req.userEmail = 'test@example.com';
@@ -583,6 +591,141 @@ describe('Work Entry Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body.message).toBe('Work entry updated successfully');
+    });
+  });
+
+  describe('POST /api/work-entries/:id/categorize', () => {
+    test('should categorize work entry and persist category and summary', async () => {
+      const existingEntry = {
+        id: 1,
+        client_id: 1,
+        hours: 4,
+        description: 'Implemented JWT refresh tokens and unit tests',
+        category: null,
+        summary: null,
+        date: '2024-01-15',
+        client_name: 'Client A'
+      };
+      const updatedEntry = {
+        ...existingEntry,
+        category: 'dev',
+        summary: 'Implemented JWT refresh tokens with tests.'
+      };
+
+      let getCallCount = 0;
+      mockDb.get.mockImplementation((query, params, callback) => {
+        getCallCount++;
+        if (getCallCount === 1) {
+          callback(null, existingEntry);
+        } else {
+          callback(null, updatedEntry);
+        }
+      });
+
+      mockDb.run.mockImplementation((query, params, callback) => {
+        callback(null);
+      });
+
+      categorizeDescription.mockResolvedValue({
+        category: 'dev',
+        summary: 'Implemented JWT refresh tokens with tests.'
+      });
+
+      const response = await request(app).post('/api/work-entries/1/categorize');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({
+        message: 'Work entry categorized successfully',
+        workEntry: updatedEntry
+      });
+      expect(categorizeDescription).toHaveBeenCalledWith(
+        existingEntry.description,
+        existingEntry.client_name
+      );
+      expect(mockDb.run).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE work_entries SET category = ?, summary = ?'),
+        ['dev', 'Implemented JWT refresh tokens with tests.', 1, 'test@example.com'],
+        expect.any(Function)
+      );
+    });
+
+    test('should return 400 for invalid work entry ID', async () => {
+      const response = await request(app).post('/api/work-entries/invalid/categorize');
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: 'Invalid work entry ID' });
+    });
+
+    test('should return 404 if work entry not found', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, null);
+      });
+
+      const response = await request(app).post('/api/work-entries/999/categorize');
+
+      expect(response.status).toBe(404);
+      expect(response.body).toEqual({ error: 'Work entry not found' });
+      expect(categorizeDescription).not.toHaveBeenCalled();
+    });
+
+    test('should return 400 if work entry description is empty', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, { id: 1, description: '   ', client_name: 'Client A' });
+      });
+
+      const response = await request(app).post('/api/work-entries/1/categorize');
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: 'Work entry description is required for categorization' });
+      expect(categorizeDescription).not.toHaveBeenCalled();
+    });
+
+    test('should return 503 if LLM API key is missing', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, { id: 1, description: 'QA regression run', client_name: 'Client A' });
+      });
+
+      categorizeDescription.mockRejectedValue(
+        new LlmConfigurationError('LLM categorization is not configured: OPENAI_API_KEY is missing')
+      );
+
+      const response = await request(app).post('/api/work-entries/1/categorize');
+
+      expect(response.status).toBe(503);
+      expect(response.body.error).toContain('OPENAI_API_KEY');
+    });
+
+    test('should return 502 on LLM call failure', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, { id: 1, description: 'QA regression run', client_name: 'Client A' });
+      });
+
+      categorizeDescription.mockRejectedValue(new LlmServiceError('LLM provider returned status 500'));
+
+      const response = await request(app).post('/api/work-entries/1/categorize');
+
+      expect(response.status).toBe(502);
+      expect(response.body).toEqual({ error: 'Failed to categorize work entry with LLM' });
+    });
+
+    test('should return 500 on database update failure', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, { id: 1, description: 'Sales outreach', client_name: 'Client A' });
+      });
+
+      categorizeDescription.mockResolvedValue({
+        category: 'sales',
+        summary: 'Conducted sales outreach.'
+      });
+
+      mockDb.run.mockImplementation((query, params, callback) => {
+        callback(new Error('Update failed'));
+      });
+
+      const response = await request(app).post('/api/work-entries/1/categorize');
+
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({ error: 'Failed to save categorization' });
     });
   });
 });

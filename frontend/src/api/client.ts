@@ -113,6 +113,13 @@ class ApiClient {
     return response.data;
   }
 
+  async categorizeWorkEntry(id: number) {
+    const response = await this.client.post(`/api/work-entries/${id}/categorize`, undefined, {
+      timeout: 30000,
+    });
+    return response.data;
+  }
+
   // Report endpoints
   async getClientReport(clientId: number) {
     const response = await this.client.get(`/api/reports/client/${clientId}`);
