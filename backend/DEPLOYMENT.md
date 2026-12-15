@@ -33,7 +33,11 @@ NODE_ENV=production
 PORT=3001
 FRONTEND_URL=https://your-frontend-domain.com
 JWT_SECRET=your-generated-secret-key-here
+DATABASE_URL=your-production-database-connection-url
+SENDGRID_API_KEY=your-sendgrid-api-key
 ```
+
+`DATABASE_URL` and `SENDGRID_API_KEY` are required if production integrations are enabled. Store real values in a secret manager; never commit them.
 
 ## Production Deployment Steps
 
