@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Lint, test, build & audit (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['18', '20']
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: 'npm'
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint backend
+        working-directory: backend
+        run: npm run lint
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Test backend with coverage
+        working-directory: backend
+        run: npm run test:ci
+
+      # Vitest 4 (needed to clear a critical tinypool advisory in Vitest 3) needs Node >= 20
+      # (coverage-v8 imports node:inspector/promises), so frontend tests are skipped on Node 18.
+      - name: Test frontend with coverage
+        if: matrix.node != '18'
+        working-directory: frontend
+        run: npm run test:coverage
+
+      # Backend is plain Node.js (no transpile/bundle step), so only the frontend is built.
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+      # Fails on high/critical advisories, consistent with pr-checks.yml.
+      # `!cancelled()` lets both audits report even if an earlier step failed.
+      - name: Security audit (backend)
+        if: ${{ !cancelled() }}
+        working-directory: backend
+        run: npm audit --audit-level=high
+
+      - name: Security audit (frontend)
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+      - name: Upload coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.node }}
+          path: |
+            backend/coverage/
+            frontend/coverage/
+          retention-days: 7
+          if-no-files-found: warn
