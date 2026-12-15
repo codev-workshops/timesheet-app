@@ -11,6 +11,51 @@ permissions:
   pull-requests: write
 
 jobs:
+  secret-scan:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          VERSION="8.30.1"
+          ASSET="gitleaks_${VERSION}_linux_x64.tar.gz"
+          EXPECTED_SHA256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+          BASE_URL="https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}"
+          WORKDIR="$(mktemp -d)"
+          trap 'rm -rf "$WORKDIR"' EXIT
+
+          curl -fsSLo "$WORKDIR/$ASSET" "$BASE_URL/$ASSET"
+          echo "$EXPECTED_SHA256  $WORKDIR/$ASSET" | sha256sum --check -
+          tar -xzf "$WORKDIR/$ASSET" -C "$WORKDIR" gitleaks
+          sudo install -m 0755 "$WORKDIR/gitleaks" /usr/local/bin/gitleaks
+
+      - name: Scan PR commits for secrets
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git rev-parse -q --verify "HEAD^2" >/dev/null 2>&1; then
+            BASE_SHA="$(git rev-parse HEAD^1)"
+            HEAD_SHA="$(git rev-parse HEAD^2)"
+          else
+            BASE_SHA="${PR_BASE_SHA}"
+            HEAD_SHA="HEAD"
+          fi
+
+          gitleaks git \
+            --config .gitleaks.toml \
+            --redact=100 \
+            --no-banner \
+            --verbose \
+            --log-opts="${BASE_SHA}..${HEAD_SHA}" \
+            .
+
   security-audit:
     name: Security Audit (CVE Check)
     if: "!contains(github.event.pull_request.user.login, 'devin')"

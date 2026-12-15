@@ -2,3 +2,11 @@
 AGENTS.local.md
 .devin/mcp_config.local.json
 .devin/config.local.json
+
+# Node dependencies installed at the repository root for Git hooks
+node_modules/
+
+# Local environment files (examples remain tracked)
+.env
+.env.*
+!.env.example

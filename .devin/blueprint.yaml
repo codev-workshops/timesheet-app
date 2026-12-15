@@ -6,6 +6,7 @@ initialize: |
   cp frontend/.env.example frontend/.env
 # Install project dependencies (runs during builds, surfaced to agent at session start).
 maintenance: |
+  npm ci
   (cd backend && npm install)
   (cd frontend && npm install)
 knowledge:

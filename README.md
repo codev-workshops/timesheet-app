@@ -89,6 +89,9 @@ A full-stack web application for tracking and reporting employee hourly work acr
 ### Prerequisites
 - Node.js 18+ installed
 - npm or yarn package manager
+- `gitleaks` v8.30.1 or later installed for local secret scanning (for example, `brew install gitleaks` on macOS)
+
+Before committing, run `npm install` once at the repository root to install the Husky pre-commit hook.
 
 ### Backend Setup
 
@@ -107,13 +110,7 @@ npm install
 cp .env.example .env
 ```
 
-4. Update `.env` with your configuration:
-```bash
-PORT=3001
-NODE_ENV=development
-FRONTEND_URL=http://localhost:5173
-JWT_SECRET=your-secure-secret-key-change-this
-```
+4. Update `.env` with local values. `.env` is gitignored; never copy real credentials into `.env.example` or commit them.
 
 5. Start the development server:
 ```bash
@@ -254,6 +251,13 @@ cd frontend
 npm run build  # Creates optimized production build in dist/
 npm run preview  # Preview production build
 ```
+
+## Secret Scanning
+
+- The Husky pre-commit hook runs `gitleaks git --staged` using `.gitleaks.toml`, so staged changes are scanned before they can be committed.
+- Pull requests run the same scanner in GitHub Actions against the commits introduced by the PR; the check fails when a new hardcoded secret or credentialed database URL is detected.
+- Use `backend/.env.example` and `frontend/.env.example` as application templates only. The root `.env.example` documents deployment credential names; keep real values in local `.env` files, GitHub Actions secrets, or a secret manager.
+- If a real secret is committed, rotate it immediately. Removing it in a later commit does not remove it from Git history.
 
 ## Production Deployment
 

@@ -1,0 +1,9 @@
+#!/usr/bin/env sh
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "gitleaks is required to scan staged changes for secrets." >&2
+  echo "Install it with 'brew install gitleaks' on macOS or see https://github.com/gitleaks/gitleaks#installing." >&2
+  exit 1
+fi
+
+exec gitleaks git --staged --config .gitleaks.toml --redact=100 --no-banner --verbose .
