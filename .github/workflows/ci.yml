@@ -59,7 +59,10 @@ jobs:
         working-directory: backend
         run: npm run test:ci
 
+      # Vitest 4 (needed to clear a critical tinypool advisory in Vitest 3) needs Node >= 20
+      # (coverage-v8 imports node:inspector/promises), so frontend tests are skipped on Node 18.
       - name: Test frontend with coverage
+        if: matrix.node != '18'
         working-directory: frontend
         run: npm run test:coverage
 
