@@ -102,6 +102,10 @@ def select_best_model(records: list[dict[str, Any]]) -> dict[str, Any]:
     return min(records, key=model_selection_key)
 
 
+def escape_md_cell(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+
+
 def format_delta(model_val: float, baseline_val: float | None) -> str:
     if baseline_val is None:
         return "N/A"
@@ -162,9 +166,10 @@ def render_overall_section(records: list[dict[str, Any]]) -> str:
         base_rmse = float(base["rmse"]) if base and "rmse" in base else None
         base_mae_str = f"{base_mae:.6f}" if base_mae is not None else "N/A"
         base_rmse_str = f"{base_rmse:.6f}" if base_rmse is not None else "N/A"
-        label = f"**{rec['model']}** (best)" if best is not None and rec is best and len(ranked) > 1 else rec["model"]
+        model_cell = escape_md_cell(rec["model"])
+        label = f"**{model_cell}** (best)" if best is not None and rec is best and len(ranked) > 1 else model_cell
         lines.append(
-            f"| {label} | {rec['split']} | {rec['mae']:.6f} | {rec['rmse']:.6f} | "
+            f"| {label} | {escape_md_cell(rec['split'])} | {rec['mae']:.6f} | {rec['rmse']:.6f} | "
             f"{base_mae_str} | {format_delta(rec['mae'], base_mae)} | "
             f"{base_rmse_str} | {format_delta(rec['rmse'], base_rmse)} | "
             f"{rec['n_train']} | {rec['n_test']} |"
@@ -230,7 +235,7 @@ def render_model_segment_section(
                 flags.append(f"LOW_N (<{min_n})")
             flag_str = ", ".join(flags)
             lines.append(
-                f"| {row['dimension']} | {row['value']} | {row['mae']:.6f} | "
+                f"| {escape_md_cell(row['dimension'])} | {escape_md_cell(row['value'])} | {row['mae']:.6f} | "
                 f"{row['rmse']:.6f} | {row['n']} | {flag_str} |"
             )
 

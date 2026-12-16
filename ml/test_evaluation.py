@@ -168,3 +168,16 @@ def test_render_overall_skips_winner_on_incompatible_holdouts() -> None:
     assert "(best)" not in section
     assert "Selected best model:" not in section
     assert "incompatible holdouts" in section
+
+
+def test_render_segment_table_escapes_pipes_in_segment_names() -> None:
+    record = {
+        "model": "ridge",
+        "segments": {
+            "client_department": {
+                "Sales | Operations": {"mae": 0.42, "rmse": 0.51, "n": 4},
+            }
+        },
+    }
+    section = evaluate.render_model_segment_section(record, min_n=10, top_worst=1)
+    assert "| client_department | Sales \\| Operations | 0.420000 | 0.510000 | 4 | WORST, LOW_N (<10) |" in section
