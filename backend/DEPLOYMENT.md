@@ -16,24 +16,63 @@
 
 ## Environment Configuration
 
-1. **Copy environment variables:**
+Configuration is loaded by `src/config/index.js` based on `NODE_ENV` (`development`, `staging`, or `production`; defaults to `development`). At startup it loads `backend/.env.<NODE_ENV>` first, falling back to `backend/.env`. Shell-provided environment variables always take precedence.
+
+In `staging` and `production`, the server fails fast on startup if any of these required variables are missing:
+- `JWT_SECRET`
+- `DATABASE_URL`
+- `SENDGRID_API_KEY`
+
+1. **Generate a strong JWT secret:**
+```bash
+openssl rand -base64 32
+```
+
+2. **Local development (only):**
 ```bash
 cp .env.example .env
 ```
+Templates for staging and production are provided in `.env.staging.example` and `.env.production.example`. Never commit real `.env*` files.
 
-2. **Set strong JWT secret:**
+### Injecting Secrets at Runtime (Staging & Production)
+
+The Docker image (`docker/Dockerfile`) sets `ENV NODE_ENV=production` and intentionally contains **no secrets**. Always inject secrets at runtime, and set `NODE_ENV=staging` for staging deployments:
+
+- **`docker run -e` (Production):**
 ```bash
-# Generate a secure random secret (32+ characters recommended)
-JWT_SECRET=$(openssl rand -base64 32)
+docker run -d -p 3001:3001 \
+  -e NODE_ENV=production \
+  -e FRONTEND_URL=https://timesheet.example.com \
+  -e JWT_SECRET="$JWT_SECRET" \
+  -e DATABASE_URL="$DATABASE_URL" \
+  -e SENDGRID_API_KEY="$SENDGRID_API_KEY" \
+  timesheet-app:latest
 ```
 
-3. **Update .env file:**
+- **`docker run -e` (Staging — override `NODE_ENV=staging`):**
 ```bash
-NODE_ENV=production
-PORT=3001
-FRONTEND_URL=https://your-frontend-domain.com
-JWT_SECRET=your-generated-secret-key-here
+docker run -d -p 3001:3001 \
+  -e NODE_ENV=staging \
+  -e FRONTEND_URL=https://staging.timesheet.example.com \
+  -e JWT_SECRET="$STAGING_JWT_SECRET" \
+  -e DATABASE_URL="$STAGING_DATABASE_URL" \
+  -e SENDGRID_API_KEY="$STAGING_SENDGRID_API_KEY" \
+  timesheet-app:latest
 ```
+
+- **Docker Compose (`env_file`):**
+```yaml
+services:
+  timesheet-app:
+    image: timesheet-app:latest
+    environment:
+      NODE_ENV: staging # or production
+    env_file:
+      - /etc/timesheet-app/secrets.env # stored outside the repo on the host
+```
+
+- **AWS Secrets Manager (ECS / EKS):**
+  Store `JWT_SECRET`, `DATABASE_URL`, and `SENDGRID_API_KEY` as environment-scoped secrets (e.g., `timesheet-app/staging/*` and `timesheet-app/production/*`) and inject them via ECS task definition `secrets` (`valueFrom: arn:aws:secretsmanager:...`) or the External Secrets Operator on Kubernetes, while setting `NODE_ENV=staging` or `NODE_ENV=production` in the container environment.
 
 ## Production Deployment Steps
 

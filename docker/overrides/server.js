@@ -1,3 +1,4 @@
+const config = require('./config');
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
@@ -14,7 +15,7 @@ const { initializeDatabase } = require('./database/init');
 const { errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
-const PORT = process.env.PORT || 3001;
+const PORT = config.port;
 
 // Security middleware with CSP configured for React SPA
 // Note: HSTS and upgrade-insecure-requests disabled since we serve HTTP without SSL
@@ -35,9 +36,9 @@ app.use(helmet({
   strictTransportSecurity: false,
 }));
 
-// CORS configuration - in production, same origin so allow all
+// CORS configuration - in staging/production, same origin so allow all
 app.use(cors({
-  origin: process.env.NODE_ENV === 'production' ? true : (process.env.FRONTEND_URL || 'http://localhost:5173'),
+  origin: config.env === 'production' || config.env === 'staging' ? true : config.frontendUrl,
   credentials: true
 }));
 
@@ -69,8 +70,8 @@ app.use('/api/reports', reportRoutes);
 // Error handling for API routes
 app.use('/api', errorHandler);
 
-// Serve static files in production
-if (process.env.NODE_ENV === 'production') {
+// Serve static files in staging and production
+if (config.env === 'production' || config.env === 'staging') {
   const publicPath = path.join(__dirname, '..', 'public');
   app.use(express.static(publicPath));
   
@@ -92,7 +93,7 @@ async function startServer() {
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`Server running on port ${PORT}`);
       console.log(`Health check: http://localhost:${PORT}/health`);
-      console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
+      console.log(`Environment: ${config.env}`);
     });
   } catch (error) {
     console.error('Failed to start server:', error);
