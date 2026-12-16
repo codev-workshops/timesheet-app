@@ -91,17 +91,19 @@ describe('Database Initialization', () => {
       expect(queries.some(q => q.includes('CREATE TABLE IF NOT EXISTS work_entries'))).toBe(true);
     });
 
-    test('should create indexes for performance', async () => {
+    test('should create composite indexes for performance', async () => {
       const db = getDatabase();
       await initializeDatabase();
 
       const runCalls = db.run.mock.calls;
       const queries = runCalls.map(call => call[0]);
       
-      expect(queries.some(q => q.includes('CREATE INDEX IF NOT EXISTS idx_clients_user_email'))).toBe(true);
-      expect(queries.some(q => q.includes('CREATE INDEX IF NOT EXISTS idx_work_entries_client_id'))).toBe(true);
-      expect(queries.some(q => q.includes('CREATE INDEX IF NOT EXISTS idx_work_entries_user_email'))).toBe(true);
-      expect(queries.some(q => q.includes('CREATE INDEX IF NOT EXISTS idx_work_entries_date'))).toBe(true);
+      expect(queries.some(q => q.includes('CREATE INDEX IF NOT EXISTS idx_clients_user_name ON clients (user_email, name)'))).toBe(true);
+      expect(queries.some(q => q.includes('CREATE INDEX IF NOT EXISTS idx_work_entries_client_id ON work_entries (client_id)'))).toBe(true);
+      expect(queries.some(q => q.includes('CREATE INDEX IF NOT EXISTS idx_work_entries_user_date ON work_entries (user_email, date DESC, created_at DESC)'))).toBe(true);
+      expect(queries.some(q => q.includes('CREATE INDEX IF NOT EXISTS idx_work_entries_user_client_date ON work_entries (user_email, client_id, date DESC, created_at DESC)'))).toBe(true);
+      expect(queries.some(q => q.includes('idx_work_entries_user_email'))).toBe(false);
+      expect(queries.some(q => q.includes('idx_work_entries_date'))).toBe(false);
     });
 
     test('should log success message', async () => {

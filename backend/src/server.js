@@ -11,9 +11,13 @@ const reportRoutes = require('./routes/reports');
 
 const { initializeDatabase } = require('./database/init');
 const { errorHandler } = require('./middleware/errorHandler');
+const { requestTiming } = require('./middleware/timing');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+
+// Request timing middleware (must be registered first)
+app.use(requestTiming);
 
 // Security middleware
 app.use(helmet());
@@ -25,12 +29,14 @@ app.use(cors({
 // Rate limiting
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100 // limit each IP to 100 requests per windowMs
+  max: parseInt(process.env.RATE_LIMIT_MAX, 10) || 100 // limit each IP to 100 requests per windowMs
 });
 app.use(limiter);
 
 // Logging
-app.use(morgan('combined'));
+if (process.env.DISABLE_ACCESS_LOGS !== 'true') {
+  app.use(morgan('combined'));
+}
 
 // Body parsing
 app.use(express.json({ limit: '10mb' }));
@@ -56,12 +62,17 @@ app.use('*', (req, res) => {
 });
 
 // Initialize database and start server
-async function startServer() {
+async function startServer(port = PORT, host) {
   try {
     await initializeDatabase();
-    app.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
-      console.log(`Health check: http://localhost:${PORT}/health`);
+    return new Promise((resolve) => {
+      const onListen = () => {
+        const actualPort = server.address().port;
+        console.log(`Server running on port ${actualPort}`);
+        console.log(`Health check: http://localhost:${actualPort}/health`);
+        resolve(server);
+      };
+      const server = host ? app.listen(port, host, onListen) : app.listen(port, onListen);
     });
   } catch (error) {
     console.error('Failed to start server:', error);
@@ -69,6 +80,10 @@ async function startServer() {
   }
 }
 
-startServer();
+if (require.main === module) {
+  startServer();
+}
+
+app.startServer = startServer;
 
 module.exports = app;

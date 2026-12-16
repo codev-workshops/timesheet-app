@@ -82,6 +82,22 @@ describe('Authentication Middleware', () => {
       });
     });
 
+    test('should serve subsequent requests for same user from in-memory cache', () => {
+      req.headers['x-user-email'] = 'cached@example.com';
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, { email: 'cached@example.com' });
+      });
+
+      authenticateUser(req, res, next);
+      expect(mockDb.get).toHaveBeenCalledTimes(1);
+      expect(next).toHaveBeenCalledTimes(1);
+
+      authenticateUser(req, res, next);
+      expect(mockDb.get).toHaveBeenCalledTimes(1);
+      expect(next).toHaveBeenCalledTimes(2);
+    });
+
     test('should handle database error when checking user', (done) => {
       req.headers['x-user-email'] = 'test@example.com';
       

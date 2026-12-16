@@ -1,0 +1,262 @@
+{
+  "timestamp": "2026-12-16T06:09:37.109Z",
+  "dataset": {
+    "users": 1,
+    "clients": 50,
+    "workEntries": 10000,
+    "targetClientEntries": 200
+  },
+  "config": {
+    "warmupRuns": 5,
+    "measuredRuns": 50
+  },
+  "endpoints": [
+    {
+      "endpoint": "GET /health",
+      "iterations": 50,
+      "warmup": 5,
+      "server": {
+        "avgMs": 0.165,
+        "p50Ms": 0.149,
+        "p95Ms": 0.231,
+        "minMs": 0.124,
+        "maxMs": 0.455
+      },
+      "wall": {
+        "avgMs": 0.52,
+        "p50Ms": 0.467,
+        "p95Ms": 0.766,
+        "minMs": 0.388,
+        "maxMs": 1.459
+      }
+    },
+    {
+      "endpoint": "GET /api/clients",
+      "iterations": 50,
+      "warmup": 5,
+      "server": {
+        "avgMs": 0.657,
+        "p50Ms": 0.56,
+        "p95Ms": 1.096,
+        "minMs": 0.429,
+        "maxMs": 2.155
+      },
+      "wall": {
+        "avgMs": 1.065,
+        "p50Ms": 0.939,
+        "p95Ms": 1.63,
+        "minMs": 0.796,
+        "maxMs": 2.608
+      }
+    },
+    {
+      "endpoint": "POST /api/clients",
+      "iterations": 50,
+      "warmup": 5,
+      "server": {
+        "avgMs": 0.753,
+        "p50Ms": 0.633,
+        "p95Ms": 1.209,
+        "minMs": 0.492,
+        "maxMs": 2.257
+      },
+      "wall": {
+        "avgMs": 1.114,
+        "p50Ms": 1.014,
+        "p95Ms": 1.592,
+        "minMs": 0.816,
+        "maxMs": 2.661
+      }
+    },
+    {
+      "endpoint": "PUT /api/clients/:id",
+      "iterations": 50,
+      "warmup": 5,
+      "server": {
+        "avgMs": 0.767,
+        "p50Ms": 0.602,
+        "p95Ms": 1.732,
+        "minMs": 0.522,
+        "maxMs": 2.052
+      },
+      "wall": {
+        "avgMs": 1.106,
+        "p50Ms": 0.954,
+        "p95Ms": 2.08,
+        "minMs": 0.823,
+        "maxMs": 2.428
+      }
+    },
+    {
+      "endpoint": "DELETE /api/clients/:id",
+      "iterations": 50,
+      "warmup": 5,
+      "server": {
+        "avgMs": 0.527,
+        "p50Ms": 0.408,
+        "p95Ms": 1.036,
+        "minMs": 0.334,
+        "maxMs": 2.305
+      },
+      "wall": {
+        "avgMs": 0.858,
+        "p50Ms": 0.744,
+        "p95Ms": 1.42,
+        "minMs": 0.618,
+        "maxMs": 2.749
+      }
+    },
+    {
+      "endpoint": "GET /api/work-entries",
+      "iterations": 50,
+      "warmup": 5,
+      "server": {
+        "avgMs": 47.442,
+        "p50Ms": 44.618,
+        "p95Ms": 66.771,
+        "minMs": 35.254,
+        "maxMs": 78.002
+      },
+      "wall": {
+        "avgMs": 56.459,
+        "p50Ms": 53.139,
+        "p95Ms": 74.421,
+        "minMs": 42.192,
+        "maxMs": 96.796
+      }
+    },
+    {
+      "endpoint": "GET /api/work-entries?clientId=X",
+      "iterations": 50,
+      "warmup": 5,
+      "server": {
+        "avgMs": 1.47,
+        "p50Ms": 1.301,
+        "p95Ms": 1.993,
+        "minMs": 1.028,
+        "maxMs": 5.224
+      },
+      "wall": {
+        "avgMs": 2.033,
+        "p50Ms": 1.751,
+        "p95Ms": 3.905,
+        "minMs": 1.423,
+        "maxMs": 7.922
+      }
+    },
+    {
+      "endpoint": "POST /api/work-entries",
+      "iterations": 50,
+      "warmup": 5,
+      "server": {
+        "avgMs": 0.856,
+        "p50Ms": 0.64,
+        "p95Ms": 1.566,
+        "minMs": 0.547,
+        "maxMs": 5.344
+      },
+      "wall": {
+        "avgMs": 1.19,
+        "p50Ms": 0.949,
+        "p95Ms": 1.935,
+        "minMs": 0.829,
+        "maxMs": 5.677
+      }
+    },
+    {
+      "endpoint": "PUT /api/work-entries/:id",
+      "iterations": 50,
+      "warmup": 5,
+      "server": {
+        "avgMs": 0.782,
+        "p50Ms": 0.653,
+        "p95Ms": 1.517,
+        "minMs": 0.514,
+        "maxMs": 4.997
+      },
+      "wall": {
+        "avgMs": 1.54,
+        "p50Ms": 1.002,
+        "p95Ms": 5.332,
+        "minMs": 0.82,
+        "maxMs": 11.08
+      }
+    },
+    {
+      "endpoint": "DELETE /api/work-entries/:id",
+      "iterations": 50,
+      "warmup": 5,
+      "server": {
+        "avgMs": 0.424,
+        "p50Ms": 0.359,
+        "p95Ms": 0.678,
+        "minMs": 0.308,
+        "maxMs": 0.84
+      },
+      "wall": {
+        "avgMs": 1.363,
+        "p50Ms": 0.664,
+        "p95Ms": 10.655,
+        "minMs": 0.573,
+        "maxMs": 10.986
+      }
+    },
+    {
+      "endpoint": "GET /api/reports/client/:clientId",
+      "iterations": 50,
+      "warmup": 5,
+      "server": {
+        "avgMs": 1.615,
+        "p50Ms": 1.373,
+        "p95Ms": 2.757,
+        "minMs": 1.094,
+        "maxMs": 6.528
+      },
+      "wall": {
+        "avgMs": 2.238,
+        "p50Ms": 1.788,
+        "p95Ms": 3.6,
+        "minMs": 1.459,
+        "maxMs": 13.221
+      }
+    },
+    {
+      "endpoint": "GET /api/reports/export/csv/:clientId",
+      "iterations": 50,
+      "warmup": 5,
+      "server": {
+        "avgMs": 1.277,
+        "p50Ms": 1.13,
+        "p95Ms": 2.005,
+        "minMs": 0.812,
+        "maxMs": 3.844
+      },
+      "wall": {
+        "avgMs": 1.757,
+        "p50Ms": 1.488,
+        "p95Ms": 2.564,
+        "minMs": 1.129,
+        "maxMs": 8.526
+      }
+    }
+  ],
+  "queryPlans": {
+    "clients_list": [
+      "SEARCH clients USING INDEX idx_clients_user_name (user_email=?)"
+    ],
+    "work_entries_unfiltered": [
+      "SEARCH we USING INDEX idx_work_entries_user_date (user_email=?)",
+      "SEARCH c USING INTEGER PRIMARY KEY (rowid=?)"
+    ],
+    "work_entries_filtered": [
+      "SEARCH c USING INTEGER PRIMARY KEY (rowid=?)",
+      "SEARCH we USING INDEX idx_work_entries_user_client_date (user_email=? AND client_id=?)"
+    ],
+    "reports_client_entries": [
+      "SEARCH work_entries USING INDEX idx_work_entries_user_client_date (user_email=? AND client_id=?)"
+    ],
+    "reports_client_totals": [
+      "SEARCH work_entries USING INDEX idx_work_entries_user_client_date (user_email=? AND client_id=?)"
+    ]
+  }
+}

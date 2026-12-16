@@ -1,16 +1,8 @@
 const request = require('supertest');
 const express = require('express');
 const { getDatabase } = require('../../database/init');
-const fs = require('fs');
-const path = require('path');
 
 jest.mock('../../database/init');
-jest.mock('fs');
-jest.mock('csv-writer', () => ({
-  createObjectCsvWriter: jest.fn(() => ({
-    writeRecords: jest.fn().mockResolvedValue(undefined)
-  }))
-}));
 jest.mock('pdfkit', () => {
   return jest.fn().mockImplementation(() => ({
     fontSize: jest.fn().mockReturnThis(),
@@ -47,29 +39,27 @@ describe('Report Routes', () => {
       get: jest.fn()
     };
     getDatabase.mockReturnValue(mockDb);
-    
-    // Mock fs methods
-    fs.existsSync = jest.fn().mockReturnValue(true);
-    fs.mkdirSync = jest.fn();
-    fs.unlink = jest.fn((path, callback) => callback(null));
   });
 
   afterEach(() => {
     jest.clearAllMocks();
   });
 
+  function mockClientAndTotals(client, totals = { total_hours: 0, entry_count: 0 }) {
+    mockDb.get
+      .mockImplementationOnce((query, params, callback) => callback(null, client))
+      .mockImplementationOnce((query, params, callback) => callback(null, totals));
+  }
+
   describe('GET /api/reports/client/:clientId', () => {
-    test('should return client report with work entries', async () => {
+    test('should return client report with work entries and SQL-aggregated totals', async () => {
       const mockClient = { id: 1, name: 'Test Client' };
       const mockWorkEntries = [
         { id: 1, hours: 5.5, description: 'Work 1', date: '2024-01-01' },
         { id: 2, hours: 3.0, description: 'Work 2', date: '2024-01-02' }
       ];
 
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, mockClient);
-      });
-
+      mockClientAndTotals(mockClient, { total_hours: 8.5, entry_count: 2 });
       mockDb.all.mockImplementation((query, params, callback) => {
         callback(null, mockWorkEntries);
       });
@@ -81,15 +71,17 @@ describe('Report Routes', () => {
       expect(response.body.workEntries).toEqual(mockWorkEntries);
       expect(response.body.totalHours).toBe(8.5);
       expect(response.body.entryCount).toBe(2);
+      expect(mockDb.get).toHaveBeenCalledWith(
+        expect.stringContaining('SUM(hours)'),
+        [1, 'test@example.com'],
+        expect.any(Function)
+      );
     });
 
     test('should return report with zero hours for client with no entries', async () => {
       const mockClient = { id: 1, name: 'Empty Client' };
 
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, mockClient);
-      });
-
+      mockClientAndTotals(mockClient, { total_hours: 0, entry_count: 0 });
       mockDb.all.mockImplementation((query, params, callback) => {
         callback(null, []);
       });
@@ -130,10 +122,23 @@ describe('Report Routes', () => {
       expect(response.body).toEqual({ error: 'Internal server error' });
     });
 
+    test('should handle database error when aggregating totals', async () => {
+      mockDb.get
+        .mockImplementationOnce((query, params, callback) => {
+          callback(null, { id: 1, name: 'Test Client' });
+        })
+        .mockImplementationOnce((query, params, callback) => {
+          callback(new Error('Aggregation error'), null);
+        });
+
+      const response = await request(app).get('/api/reports/client/1');
+
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({ error: 'Internal server error' });
+    });
+
     test('should handle database error when fetching work entries', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, { id: 1, name: 'Test Client' });
-      });
+      mockClientAndTotals({ id: 1, name: 'Test Client' }, { total_hours: 0, entry_count: 0 });
 
       mockDb.all.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
@@ -146,9 +151,7 @@ describe('Report Routes', () => {
     });
 
     test('should filter work entries by user email', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, { id: 1, name: 'Test Client' });
-      });
+      mockClientAndTotals({ id: 1, name: 'Test Client' }, { total_hours: 0, entry_count: 0 });
 
       mockDb.all.mockImplementation((query, params, callback) => {
         expect(params).toEqual([1, 'test@example.com']);
@@ -209,6 +212,48 @@ describe('Report Routes', () => {
       expect(response.status).toBe(500);
       expect(response.body).toEqual({ error: 'Internal server error' });
     });
+
+    test('should stream CSV directly with proper headers and RFC 4180 escaping', async () => {
+      const mockClient = { id: 1, name: 'Acme Corp' };
+      const mockWorkEntries = [
+        { date: '2024-01-02', hours: 5.5, description: 'Work, "quoted"', created_at: '2024-01-02 10:00:00' },
+        { date: '2024-01-01', hours: 2, description: null, created_at: '2024-01-01 09:00:00' }
+      ];
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, mockClient);
+      });
+
+      mockDb.all.mockImplementation((query, params, callback) => {
+        callback(null, mockWorkEntries);
+      });
+
+      const response = await request(app).get('/api/reports/export/csv/1');
+
+      expect(response.status).toBe(200);
+      expect(response.headers['content-type']).toMatch(/text\/csv/);
+      expect(response.headers['content-disposition']).toMatch(/^attachment; filename="Acme_Corp_report_.*\.csv"$/);
+      expect(response.text).toBe(
+        'Date,Hours,Description,Created At\n' +
+        '2024-01-02,5.5,"Work, ""quoted""",2024-01-02 10:00:00\n' +
+        '2024-01-01,2,,2024-01-01 09:00:00\n'
+      );
+    });
+
+    test('should stream header-only CSV when client has no work entries', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, { id: 1, name: 'Empty Client' });
+      });
+
+      mockDb.all.mockImplementation((query, params, callback) => {
+        callback(null, []);
+      });
+
+      const response = await request(app).get('/api/reports/export/csv/1');
+
+      expect(response.status).toBe(200);
+      expect(response.text).toBe('Date,Hours,Description,Created At\n');
+    });
   });
 
   describe('GET /api/reports/export/pdf/:clientId', () => {
@@ -244,10 +289,7 @@ describe('Report Routes', () => {
 
   describe('Data Isolation', () => {
     test('should only return data for authenticated user', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
-        expect(params).toContain('test@example.com');
-        callback(null, { id: 1, name: 'Test Client' });
-      });
+      mockClientAndTotals({ id: 1, name: 'Test Client' }, { total_hours: 0, entry_count: 0 });
 
       mockDb.all.mockImplementation((query, params, callback) => {
         expect(params).toContain('test@example.com');
@@ -265,10 +307,8 @@ describe('Report Routes', () => {
   });
 
   describe('Hours Calculation', () => {
-    test('should correctly sum decimal hours', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, { id: 1, name: 'Test Client' });
-      });
+    test('should correctly return SQL-summed decimal hours', async () => {
+      mockClientAndTotals({ id: 1, name: 'Test Client' }, { total_hours: 7.5, entry_count: 3 });
 
       mockDb.all.mockImplementation((query, params, callback) => {
         callback(null, [
@@ -281,12 +321,11 @@ describe('Report Routes', () => {
       const response = await request(app).get('/api/reports/client/1');
 
       expect(response.body.totalHours).toBe(7.5);
+      expect(response.body.entryCount).toBe(3);
     });
 
     test('should handle integer hours', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, { id: 1, name: 'Test Client' });
-      });
+      mockClientAndTotals({ id: 1, name: 'Test Client' }, { total_hours: 12, entry_count: 2 });
 
       mockDb.all.mockImplementation((query, params, callback) => {
         callback(null, [
@@ -300,109 +339,6 @@ describe('Report Routes', () => {
       expect(response.body.totalHours).toBe(12);
     });
   });
-
-  describe('CSV Export Success Path', () => {
-    test('should handle CSV write error', async () => {
-      const mockClient = { id: 1, name: 'Test Client' };
-      const mockWorkEntries = [
-        { date: '2024-01-01', hours: 5, description: 'Work 1', created_at: '2024-01-01' }
-      ];
-
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, mockClient);
-      });
-
-      mockDb.all.mockImplementation((query, params, callback) => {
-        callback(null, mockWorkEntries);
-      });
-
-      const csvWriter = require('csv-writer');
-      csvWriter.createObjectCsvWriter.mockReturnValue({
-        writeRecords: jest.fn().mockRejectedValue(new Error('Write failed'))
-      });
-
-      const response = await request(app).get('/api/reports/export/csv/1');
-
-      expect(response.status).toBe(500);
-      expect(response.body).toEqual({ error: 'Failed to generate CSV report' });
-    });
-
-    test('should verify CSV export calls correct database queries', async () => {
-      const mockClient = { id: 1, name: 'Test Client' };
-
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, mockClient);
-      });
-
-      mockDb.all.mockImplementation((query, params, callback) => {
-        callback(null, []);
-      });
-
-      const csvWriter = require('csv-writer');
-      csvWriter.createObjectCsvWriter.mockReturnValue({
-        writeRecords: jest.fn().mockRejectedValue(new Error('Write failed'))
-      });
-
-      await request(app).get('/api/reports/export/csv/1');
-
-      expect(mockDb.get).toHaveBeenCalledWith(
-        expect.stringContaining('SELECT id, name FROM clients'),
-        expect.arrayContaining([1, 'test@example.com']),
-        expect.any(Function)
-      );
-    });
-
-    test('should create temp directory if it does not exist', async () => {
-      const mockClient = { id: 1, name: 'Test Client' };
-      const mockWorkEntries = [
-        { date: '2024-01-01', hours: 5, description: 'Work 1', created_at: '2024-01-01' }
-      ];
-
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, mockClient);
-      });
-
-      mockDb.all.mockImplementation((query, params, callback) => {
-        callback(null, mockWorkEntries);
-      });
-
-      fs.existsSync.mockReturnValue(false);
-
-      const csvWriter = require('csv-writer');
-      csvWriter.createObjectCsvWriter.mockReturnValue({
-        writeRecords: jest.fn().mockRejectedValue(new Error('Write failed'))
-      });
-
-      await request(app).get('/api/reports/export/csv/1');
-
-      expect(fs.mkdirSync).toHaveBeenCalledWith(expect.any(String), { recursive: true });
-    });
-
-    test('should not create temp directory if it exists', async () => {
-      const mockClient = { id: 1, name: 'Test Client' };
-      const mockWorkEntries = [];
-
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, mockClient);
-      });
-
-      mockDb.all.mockImplementation((query, params, callback) => {
-        callback(null, mockWorkEntries);
-      });
-
-      fs.existsSync.mockReturnValue(true);
-
-      const csvWriter = require('csv-writer');
-      csvWriter.createObjectCsvWriter.mockReturnValue({
-        writeRecords: jest.fn().mockRejectedValue(new Error('Write failed'))
-      });
-
-      await request(app).get('/api/reports/export/csv/1');
-
-      expect(fs.mkdirSync).not.toHaveBeenCalled();
-    });
-  });
-
 
   describe('PDF Export Success Path', () => {
     test('should handle database error when fetching work entries for PDF', async () => {

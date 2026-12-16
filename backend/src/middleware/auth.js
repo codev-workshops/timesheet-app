@@ -1,5 +1,17 @@
 const { getDatabase } = require('../database/init');
 
+// Cache known user emails per database instance to avoid per-request SELECT
+const knownUsersByDb = new WeakMap();
+
+function getKnownUsers(db) {
+  let set = knownUsersByDb.get(db);
+  if (!set) {
+    set = new Set();
+    knownUsersByDb.set(db, set);
+  }
+  return set;
+}
+
 // Simple email-based authentication middleware
 function authenticateUser(req, res, next) {
   const userEmail = req.headers['x-user-email'];
@@ -15,6 +27,12 @@ function authenticateUser(req, res, next) {
   }
 
   const db = getDatabase();
+  const knownUsers = getKnownUsers(db);
+
+  if (knownUsers.has(userEmail)) {
+    req.userEmail = userEmail;
+    return next();
+  }
   
   // Check if user exists, create if not
   db.get('SELECT email FROM users WHERE email = ?', [userEmail], (err, row) => {
@@ -31,10 +49,12 @@ function authenticateUser(req, res, next) {
           return res.status(500).json({ error: 'Failed to create user' });
         }
         
+        knownUsers.add(userEmail);
         req.userEmail = userEmail;
         next();
       });
     } else {
+      knownUsers.add(userEmail);
       req.userEmail = userEmail;
       next();
     }
