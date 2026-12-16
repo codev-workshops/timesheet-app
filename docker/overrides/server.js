@@ -12,9 +12,13 @@ const reportRoutes = require('./routes/reports');
 
 const { initializeDatabase } = require('./database/init');
 const { errorHandler } = require('./middleware/errorHandler');
+const { requestTiming } = require('./middleware/timing');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+
+// Request timing middleware (must be registered first)
+app.use(requestTiming);
 
 // Security middleware with CSP configured for React SPA
 // Note: HSTS and upgrade-insecure-requests disabled since we serve HTTP without SSL
