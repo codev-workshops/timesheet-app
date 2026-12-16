@@ -1,0 +1,7 @@
+{
+  "name": "timesheet-app",
+  "private": true,
+  "scripts": {
+    "prepare": "./scripts/install-hooks.sh"
+  }
+}

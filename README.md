@@ -90,6 +90,15 @@ A full-stack web application for tracking and reporting employee hourly work acr
 - Node.js 18+ installed
 - npm or yarn package manager
 
+### Git Pre-Commit Secret Scanning
+Install the local git `pre-commit` hook so commits containing credentials are blocked automatically:
+```bash
+npm install          # runs scripts/install-hooks.sh via the root prepare script
+# or directly:
+./scripts/install-hooks.sh
+```
+The hook invokes `scripts/scan-secrets.sh` on staged changes (using `gitleaks` when installed, with a built-in pattern fallback).
+
 ### Backend Setup
 
 1. Navigate to backend directory:
