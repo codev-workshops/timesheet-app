@@ -26,7 +26,7 @@ const LoginPage: React.FC = () => {
 
     try {
       await login(email);
-      navigate('/dashboard');
+      void navigate('/dashboard');
     } catch (err: unknown) {
       const error = err as { response?: { data?: { error?: string } } };
       setError(error.response?.data?.error || 'Login failed. Please try again.');

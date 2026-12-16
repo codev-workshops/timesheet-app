@@ -17,14 +17,12 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import apiClient from '../api/client';
+import { useClients } from '../hooks/useClients';
 
 const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
 
-  const { data: clientsData } = useQuery({
-    queryKey: ['clients'],
-    queryFn: () => apiClient.getClients(),
-  });
+  const { data: clientsData } = useClients();
 
   const { data: workEntriesData } = useQuery({
     queryKey: ['workEntries'],
@@ -129,7 +127,7 @@ const DashboardPage: React.FC = () => {
                 <Box key={entry.id} sx={{ mb: 2, pb: 2, borderBottom: '1px solid #eee' }}>
                   <Typography variant="subtitle1">{entry.client_name}</Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {entry.hours} hours - {new Date(entry.date).toLocaleDateString()}
+                    {entry.hours} hours - {entry.date}
                   </Typography>
                   {entry.description && (
                     <Typography variant="body2" sx={{ mt: 1 }}>

@@ -31,8 +31,11 @@ FROM node:20-alpine AS production
 
 WORKDIR /app
 
-# Install dumb-init for proper signal handling
-RUN apk add --no-cache dumb-init
+# Apply OS security patches, install dumb-init for proper signal handling,
+# and remove npm/npx (not needed at runtime; its bundled deps carry CVEs)
+RUN apk upgrade --no-cache && \
+    apk add --no-cache dumb-init && \
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 # Create non-root user
 RUN addgroup -g 1001 -S nodejs && \
@@ -50,6 +53,9 @@ COPY docker/overrides/database/init.js ./src/database/init.js
 # Copy built frontend to be served by backend
 COPY --from=frontend-builder /app/frontend/dist ./public
 
+# Copy trained duration prediction model artifact
+COPY ml/artifacts/best/model.json ./ml/artifacts/best/model.json
+
 # Create data directory for SQLite
 RUN mkdir -p /app/data && chown -R nodejs:nodejs /app/data
 
@@ -57,6 +63,7 @@ RUN mkdir -p /app/data && chown -R nodejs:nodejs /app/data
 ENV NODE_ENV=production
 ENV PORT=3001
 ENV DATABASE_PATH=/app/data/timesheet.db
+ENV ML_MODEL_PATH=/app/ml/artifacts/best/model.json
 
 # Switch to non-root user
 USER nodejs

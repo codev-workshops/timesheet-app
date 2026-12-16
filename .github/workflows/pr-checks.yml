@@ -9,6 +9,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  issues: write
 
 jobs:
   security-audit:
@@ -103,6 +104,84 @@ jobs:
           echo "Failing job: ${{ steps.audit.outputs.total_severe }} high/critical vulnerabilities found."
           exit 1
 
+  backend-security-audit:
+    name: Security Audit (Backend CVE Check)
+    if: "!contains(github.event.pull_request.user.login, 'devin')"
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Run npm audit
+        working-directory: backend
+        run: npm audit --audit-level=high
+
+  trivy-scan:
+    name: Trivy Scan (Filesystem + Image)
+    if: "!contains(github.event.pull_request.user.login, 'devin')"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Trivy filesystem scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-fs-results.sarif
+          limit-severities-for-sarif: true
+
+      - name: Build Docker image
+        if: success() || failure()
+        run: docker build -f docker/Dockerfile -t timesheet-app:${{ github.sha }} .
+
+      - name: Trivy image scan
+        if: success() || failure()
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: timesheet-app:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-image-results.sarif
+          limit-severities-for-sarif: true
+
+      - name: Upload filesystem scan results
+        if: always() && hashFiles('trivy-fs-results.sarif') != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-fs-results.sarif
+          category: trivy-fs
+
+      - name: Upload image scan results
+        if: always() && hashFiles('trivy-image-results.sarif') != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-image-results.sarif
+          category: trivy-image
+
   test-coverage:
     name: Quality Gate (Test Coverage)
     if: "!contains(github.event.pull_request.user.login, 'devin')"
@@ -137,8 +216,9 @@ jobs:
           echo "$COVERAGE_OUTPUT"
 
           if [ $COVERAGE_EXIT -ne 0 ]; then
-            FAILURES=$(echo "$COVERAGE_OUTPUT" | grep "^ERROR:" || true)
-            TABLE=$(echo "$COVERAGE_OUTPUT" | sed -n '/^-\{5,\}/,/^-\{5,\}$/p')
+            CLEAN_OUTPUT=$(echo "$COVERAGE_OUTPUT" | sed -E "s/\x1b\[[0-9;]*m//g")
+            FAILURES=$(echo "$CLEAN_OUTPUT" | grep "^ERROR:" || true)
+            TABLE=$(echo "$CLEAN_OUTPUT" | awk '/% Coverage report from/{capture=1} capture{print} capture && /^=+$/ && length($0) > 10{exit}')
 
             echo "coverage_failed=true" >> "$GITHUB_OUTPUT"
 
@@ -168,7 +248,7 @@ jobs:
           COMMENT=$(cat <<'EOF'
           ## Quality Gate Warning – Test Coverage
 
-          Unit test coverage is below the recommended **80% threshold** for `frontend/src/components/`.
+          Unit test coverage is below the recommended **80% threshold** for `frontend/src/` (pages, components, hooks, contexts and the API client).
 
           ### Coverage Failures
 
@@ -184,11 +264,34 @@ jobs:
 
           ### Recommended Fix
 
-          Add unit tests in `frontend/src/components/__tests__/` to bring coverage above 80% for branches, functions, lines, and statements. Use vitest with `@testing-library/react`. Do not modify source components or lower the thresholds in `vite.config.ts`.
+          Add unit tests in the `__tests__/` folder next to the uncovered code (for example `frontend/src/pages/__tests__/`) to bring coverage above 80% for branches, functions, lines, and statements. Use vitest with `@testing-library/react`. Do not modify source code or lower the thresholds in `vite.config.ts`.
           EOF
           )
 
-          gh pr comment ${{ github.event.pull_request.number }} --body "$COMMENT"
+          EXISTING=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" --paginate \
+            --jq '[.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("Quality Gate Warning")) | .id] | .[0] // empty')
+
+          if [ -n "$EXISTING" ]; then
+            gh api "repos/${{ github.repository }}/issues/comments/$EXISTING" -X PATCH -f body="$COMMENT" >/dev/null
+            gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" --paginate \
+              --jq '[.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("Quality Gate Warning")) | .id] | .[1:][]' \
+              | while read -r id; do
+                  gh api "repos/${{ github.repository }}/issues/comments/$id" -X DELETE >/dev/null
+                done
+          else
+            gh pr comment ${{ github.event.pull_request.number }} --body "$COMMENT"
+          fi
+
+      - name: Clear stale coverage warnings
+        if: steps.coverage.outputs.coverage_failed == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" --paginate \
+            --jq '[.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("Quality Gate Warning")) | .id] | .[]' \
+            | while read -r id; do
+                gh api "repos/${{ github.repository }}/issues/comments/$id" -X DELETE >/dev/null
+              done
 
 
   trigger-devin-cve-fix:
@@ -310,3 +413,26 @@ jobs:
             echo "$HTTP_BODY"
             exit 1
           fi
+
+  backend-tests:
+    name: Backend Tests (Jest coverage)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Run tests with coverage thresholds
+        working-directory: backend
+        run: npm run test:ci
