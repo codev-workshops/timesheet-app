@@ -37,7 +37,22 @@ def test_chronological_split_orders_by_date_without_leakage() -> None:
     assert len(df_test) == 2
     assert list(df_train["date"]) == ["2025-01-05", "2025-02-15", "2025-03-10"]
     assert list(df_test["date"]) == ["2025-04-01", "2025-05-20"]
-    assert pd.to_datetime(df_train["date"]).max() <= pd.to_datetime(df_test["date"]).min()
+    assert pd.to_datetime(df_train["date"]).max() < pd.to_datetime(df_test["date"]).min()
+
+
+def test_chronological_split_does_not_split_same_cutoff_date() -> None:
+    df = pd.DataFrame(
+        [
+            {"client_id": "1", "client_department": "Eng", "category": "dev", "description": "", "summary": "", "date": "2025-01-01", "hours": 1.0},
+            {"client_id": "1", "client_department": "Eng", "category": "dev", "description": "", "summary": "", "date": "2025-01-02", "hours": 2.0},
+            {"client_id": "1", "client_department": "Eng", "category": "dev", "description": "", "summary": "", "date": "2025-01-03", "hours": 3.0},
+            {"client_id": "1", "client_department": "Eng", "category": "dev", "description": "", "summary": "", "date": "2025-01-03", "hours": 4.0},
+            {"client_id": "1", "client_department": "Eng", "category": "dev", "description": "", "summary": "", "date": "2025-01-04", "hours": 5.0},
+        ]
+    )
+    df_train, df_test = train.split_dataset(df, split="chronological", test_size=0.4, random_state=42)
+    assert pd.to_datetime(df_train["date"]).max() < pd.to_datetime(df_test["date"]).min()
+    assert set(df_train["date"]).isdisjoint(set(df_test["date"]))
 
 
 def test_random_split_respects_test_size() -> None:

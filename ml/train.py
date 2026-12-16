@@ -159,12 +159,24 @@ def split_dataset(
         parsed_dates = pd.to_datetime(df["date"], errors="raise")
         order = parsed_dates.argsort(kind="mergesort")
         df_sorted = df.iloc[order]
+        sorted_dates = parsed_dates.iloc[order].to_numpy()
         n_test = max(1, int(math.ceil(len(df_sorted) * test_size)))
         if n_test >= len(df_sorted):
             raise ValueError(
                 f"Chronological split left no training rows (n={len(df_sorted)}, test_size={test_size})."
             )
         split_idx = len(df_sorted) - n_test
+        if sorted_dates[split_idx - 1] == sorted_dates[split_idx]:
+            cutoff_date = sorted_dates[split_idx]
+            left = split_idx
+            while left > 0 and sorted_dates[left - 1] == cutoff_date:
+                left -= 1
+            right = split_idx
+            while right < len(sorted_dates) and sorted_dates[right] == cutoff_date:
+                right += 1
+            candidates = [idx for idx in (left, right) if 0 < idx < len(sorted_dates)]
+            if candidates:
+                split_idx = min(candidates, key=lambda idx: (abs(idx - split_idx), idx))
         return df_sorted.iloc[:split_idx].copy(), df_sorted.iloc[split_idx:].copy()
 
     raise ValueError(f"Unsupported split strategy: {split}")
