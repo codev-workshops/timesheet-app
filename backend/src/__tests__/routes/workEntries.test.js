@@ -150,6 +150,11 @@ describe('Work Entry Routes', () => {
 
       expect(response.status).toBe(201);
       expect(response.body.message).toBe('Work entry created successfully');
+      expect(mockDb.get).toHaveBeenCalledWith(
+        'SELECT id FROM clients WHERE id = ?',
+        [1],
+        expect.any(Function)
+      );
     });
 
     test('should return 400 if client not found', async () => {
@@ -166,7 +171,7 @@ describe('Work Entry Routes', () => {
         });
 
       expect(response.status).toBe(400);
-      expect(response.body).toEqual({ error: 'Client not found or does not belong to user' });
+      expect(response.body).toEqual({ error: 'Client not found' });
     });
 
     test('should return 400 for missing required fields', async () => {
@@ -259,6 +264,11 @@ describe('Work Entry Routes', () => {
         .send({ clientId: 2 });
 
       expect(response.status).toBe(200);
+      expect(mockDb.get).toHaveBeenCalledWith(
+        'SELECT id FROM clients WHERE id = ?',
+        [2],
+        expect.any(Function)
+      );
     });
 
     test('should return 404 if work entry not found', async () => {
@@ -305,7 +315,7 @@ describe('Work Entry Routes', () => {
         .send({ clientId: 999 });
 
       expect(response.status).toBe(400);
-      expect(response.body).toEqual({ error: 'Client not found or does not belong to user' });
+      expect(response.body).toEqual({ error: 'Client not found' });
     });
   });
 
