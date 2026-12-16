@@ -1,3 +1,4 @@
+const config = require('./config');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -13,12 +14,12 @@ const { initializeDatabase } = require('./database/init');
 const { errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
-const PORT = process.env.PORT || 3001;
+const PORT = config.port;
 
 // Security middleware
 app.use(helmet());
 app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:5173',
+  origin: config.frontendUrl,
   credentials: true
 }));
 
@@ -62,6 +63,7 @@ async function startServer() {
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
       console.log(`Health check: http://localhost:${PORT}/health`);
+      console.log(`Environment: ${config.env}`);
     });
   } catch (error) {
     console.error('Failed to start server:', error);
