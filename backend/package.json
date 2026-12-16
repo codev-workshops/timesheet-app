@@ -12,7 +12,8 @@
     "test:coverage:html": "jest --coverage && open coverage/index.html",
     "test:verbose": "jest --verbose",
     "test:ci": "jest --coverage --ci --maxWorkers=2",
-    "dump:training-data": "node ../scripts/dump-work-entries.js"
+    "dump:training-data": "node ../scripts/dump-work-entries.js",
+    "eval:categorizer": "node ../scripts/eval-categorizer.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

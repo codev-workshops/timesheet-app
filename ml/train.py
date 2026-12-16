@@ -73,6 +73,13 @@ def parse_args() -> argparse.Namespace:
         help="Fraction of rows reserved for validation.",
     )
     parser.add_argument(
+        "--split",
+        type=str,
+        default="chronological",
+        choices=["random", "chronological"],
+        help="Train/test split strategy (default: chronological).",
+    )
+    parser.add_argument(
         "--random-state",
         type=int,
         default=42,
@@ -127,6 +134,91 @@ def load_dataset(path: Path) -> pd.DataFrame:
     df["hours"] = pd.to_numeric(df["hours"], errors="raise")
 
     return df
+
+
+def split_dataset(
+    df: pd.DataFrame,
+    split: str,
+    test_size: float,
+    random_state: int,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    if not 0.0 < test_size < 1.0:
+        raise ValueError(f"test_size must be between 0 and 1 (exclusive), got {test_size}.")
+    if len(df) < 2:
+        raise ValueError(f"Dataset must contain at least 2 rows to split, got {len(df)}.")
+
+    if split == "random":
+        df_train, df_test = train_test_split(
+            df,
+            test_size=test_size,
+            random_state=random_state,
+        )
+        return df_train.copy(), df_test.copy()
+
+    if split == "chronological":
+        parsed_dates = pd.to_datetime(df["date"], errors="raise")
+        order = parsed_dates.argsort(kind="mergesort")
+        df_sorted = df.iloc[order]
+        n_test = max(1, int(math.ceil(len(df_sorted) * test_size)))
+        if n_test >= len(df_sorted):
+            raise ValueError(
+                f"Chronological split left no training rows (n={len(df_sorted)}, test_size={test_size})."
+            )
+        split_idx = len(df_sorted) - n_test
+        return df_sorted.iloc[:split_idx].copy(), df_sorted.iloc[split_idx:].copy()
+
+    raise ValueError(f"Unsupported split strategy: {split}")
+
+
+def compute_baseline_metrics(
+    df_train: pd.DataFrame,
+    df_test: pd.DataFrame,
+) -> dict[str, Any]:
+    global_mean = float(df_train["hours"].mean())
+    category_means = df_train.groupby("category")["hours"].mean().to_dict()
+    baseline_preds = (
+        df_test["category"].map(category_means).fillna(global_mean).to_numpy(dtype=float)
+    )
+    y_test = df_test["hours"].to_numpy(dtype=float)
+    baseline_mae = float(mean_absolute_error(y_test, baseline_preds))
+    baseline_rmse = float(math.sqrt(mean_squared_error(y_test, baseline_preds)))
+    return {
+        "strategy": "category_mean",
+        "mae": round(baseline_mae, 6),
+        "rmse": round(baseline_rmse, 6),
+    }
+
+
+def compute_segment_metrics(
+    df_test: pd.DataFrame,
+    preds: np.ndarray,
+) -> dict[str, dict[str, dict[str, Any]]]:
+    eval_df = pd.DataFrame(
+        {
+            "client_id": df_test["client_id"].astype(str).to_numpy(),
+            "client_department": df_test["client_department"].astype(str).to_numpy(),
+            "category": df_test["category"].astype(str).to_numpy(),
+            "month": pd.to_datetime(df_test["date"], errors="raise")
+            .dt.strftime("%Y-%m")
+            .to_numpy(),
+            "y_true": df_test["hours"].to_numpy(dtype=float),
+            "y_pred": np.asarray(preds, dtype=float),
+        }
+    )
+
+    segments: dict[str, dict[str, dict[str, Any]]] = {}
+    for col in ("client_id", "client_department", "category", "month"):
+        col_metrics: dict[str, dict[str, Any]] = {}
+        for value, group in eval_df.groupby(col, sort=True):
+            seg_mae = float(mean_absolute_error(group["y_true"], group["y_pred"]))
+            seg_rmse = float(math.sqrt(mean_squared_error(group["y_true"], group["y_pred"])))
+            col_metrics[str(value)] = {
+                "mae": round(seg_mae, 6),
+                "rmse": round(seg_rmse, 6),
+                "n": int(len(group)),
+            }
+        segments[col] = col_metrics
+    return segments
 
 
 def build_feature_pipeline(max_tfidf_features: int) -> tuple[OneHotEncoder, TfidfVectorizer]:
@@ -308,8 +400,9 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     df = load_dataset(data_path)
-    df_train, df_test = train_test_split(
+    df_train, df_test = split_dataset(
         df,
+        split=args.split,
         test_size=args.test_size,
         random_state=args.random_state,
     )
@@ -325,16 +418,35 @@ def main() -> None:
 
     mae = float(mean_absolute_error(y_test, preds))
     rmse = float(math.sqrt(mean_squared_error(y_test, preds)))
+    baseline = compute_baseline_metrics(df_train, df_test)
+    segments = compute_segment_metrics(df_test, preds)
 
-    metrics_stdout = {
-        "model": args.model,
+    overall = {
         "mae": round(mae, 6),
         "rmse": round(rmse, 6),
         "n_train": int(len(df_train)),
         "n_test": int(len(df_test)),
     }
+    metrics_stdout = {
+        "model": args.model,
+        "split": args.split,
+        "mae": overall["mae"],
+        "rmse": overall["rmse"],
+        "baseline_mae": baseline["mae"],
+        "baseline_rmse": baseline["rmse"],
+        "n_train": overall["n_train"],
+        "n_test": overall["n_test"],
+    }
     metrics_file = {
-        **metrics_stdout,
+        "model": args.model,
+        "split": args.split,
+        "mae": overall["mae"],
+        "rmse": overall["rmse"],
+        "n_train": overall["n_train"],
+        "n_test": overall["n_test"],
+        "overall": overall,
+        "baseline": baseline,
+        "segments": segments,
         "hyperparameters": hyperparams,
         "test_size": args.test_size,
         "random_state": args.random_state,
