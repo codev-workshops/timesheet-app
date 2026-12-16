@@ -1,0 +1,24 @@
+{"description":"Implemented cursor-based pagination for the work entries REST endpoint","client_name":"Acme Platform","expected_category":"development","hours":4.5,"date":"2025-10-01"}
+{"description":"Fixed timezone off-by-one bug in calendar date validation and added unit tests","client_name":"Globex Cloud","expected_category":"development","hours":3.0,"date":"2025-10-02"}
+{"description":"Built React filter bar and CSV export button for the client report view","client_name":"Wayne Corp","expected_category":"development","hours":5.0,"date":"2025-10-03"}
+{"description":"Weekly sprint standup and client status sync with product stakeholders","client_name":"Acme Platform","expected_category":"meeting","hours":1.0,"date":"2025-10-04"}
+{"description":"Architecture alignment call with platform engineering team","client_name":"Globex Cloud","expected_category":"meeting","hours":1.5,"date":"2025-10-05"}
+{"description":"Quarterly business review meeting with client leadership","client_name":"Initech Systems","expected_category":"meeting","hours":2.0,"date":"2025-10-06"}
+{"description":"Code review for pull requests on the PDF report generator module","client_name":"Umbrella Bio","expected_category":"review","hours":1.5,"date":"2025-10-07"}
+{"description":"Peer review of SQLite schema migration scripts and rollback plan","client_name":"Globex Cloud","expected_category":"review","hours":2.0,"date":"2025-10-08"}
+{"description":"Security audit review of authentication middleware and rate limiting","client_name":"Wayne Corp","expected_category":"review","hours":2.5,"date":"2025-10-09"}
+{"description":"Submitted monthly timesheets, expense reports, and updated compliance training","client_name":"Initech Systems","expected_category":"admin","hours":1.0,"date":"2025-10-10"}
+{"description":"Renewed vendor access credentials and updated onboarding documentation","client_name":"Soylent Retail","expected_category":"admin","hours":1.25,"date":"2025-10-11"}
+{"description":"Prepared quarterly billing reconciliation and invoice verification","client_name":"Wayne Corp","expected_category":"admin","hours":1.5,"date":"2025-10-12"}
+{"description":"Q4 roadmap planning, backlog grooming, and story point estimation","client_name":"Acme Platform","expected_category":"planning","hours":2.5,"date":"2025-10-13"}
+{"description":"Drafted technical design doc and milestone schedule for v2 migration","client_name":"Globex Cloud","expected_category":"planning","hours":3.0,"date":"2025-10-14"}
+{"description":"Capacity planning and release rollout checklist for next sprint","client_name":"Initech Systems","expected_category":"planning","hours":2.0,"date":"2025-10-15"}
+{"description":"On-call incident response for elevated API latency and pool saturation","client_name":"Soylent Retail","expected_category":"support","hours":2.0,"date":"2025-10-16"}
+{"description":"Investigated customer ticket regarding missing PDF export rows","client_name":"Acme Platform","expected_category":"support","hours":1.5,"date":"2025-10-17"}
+{"description":"Troubleshot production login failure and assisted user with token reset","client_name":"Umbrella Bio","expected_category":"support","hours":1.0,"date":"2025-10-18"}
+{"description":"Evaluated TF-IDF vocabulary sizing and tree depth trade-offs for duration models","client_name":"Globex Cloud","expected_category":"research","hours":4.0,"date":"2025-10-19"}
+{"description":"Benchmarked SQLite WAL mode concurrency under simulated load","client_name":"Umbrella Bio","expected_category":"research","hours":3.5,"date":"2025-10-20"}
+{"description":"Spiked OpenAI-compatible local inference options and latency profiles","client_name":"Wayne Corp","expected_category":"research","hours":3.0,"date":"2025-10-21"}
+{"description":"Ad-hoc cross-team coordination and miscellaneous workspace cleanup","client_name":"Globex Cloud","expected_category":"other","hours":1.0,"date":"2025-10-22"}
+{"description":"General operational follow-up and unscheduled office logistics","client_name":"Soylent Retail","expected_category":"other","hours":0.75,"date":"2025-10-23"}
+{"description":"Miscellaneous handover notes and ad-hoc errands","client_name":"Initech Systems","expected_category":"other","hours":1.0,"date":"2025-10-24"}
