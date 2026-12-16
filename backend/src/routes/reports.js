@@ -1,12 +1,20 @@
 const express = require('express');
 const { getDatabase } = require('../database/init');
 const { authenticateUser } = require('../middleware/auth');
-const createCsvWriter = require('csv-writer').createObjectCsvWriter;
 const PDFDocument = require('pdfkit');
-const path = require('path');
-const fs = require('fs');
 
 const router = express.Router();
+
+function escapeCsvField(value) {
+  if (value === null || value === undefined) {
+    return '';
+  }
+  const str = String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
 
 // All routes require authentication
 router.use(authenticateUser);
@@ -35,35 +43,46 @@ router.get('/client/:clientId', (req, res) => {
         return res.status(404).json({ error: 'Client not found' });
       }
       
-      // Get work entries for this client
-      db.all(
-        `SELECT id, hours, description, date, created_at, updated_at
-         FROM work_entries 
-         WHERE client_id = ? AND user_email = ? 
-         ORDER BY date DESC`,
+      // Aggregate totals in SQL instead of reducing all rows in JS
+      db.get(
+        `SELECT COALESCE(SUM(hours), 0) AS total_hours, COUNT(*) AS entry_count
+         FROM work_entries
+         WHERE client_id = ? AND user_email = ?`,
         [clientId, req.userEmail],
-        (err, workEntries) => {
-          if (err) {
-            console.error('Database error:', err);
+        (aggErr, totals) => {
+          if (aggErr) {
+            console.error('Database error:', aggErr);
             return res.status(500).json({ error: 'Internal server error' });
           }
-          
-          // Calculate total hours
-          const totalHours = workEntries.reduce((sum, entry) => sum + parseFloat(entry.hours), 0);
-          
-          res.json({
-            client: client,
-            workEntries: workEntries,
-            totalHours: totalHours,
-            entryCount: workEntries.length
-          });
+
+          // Get work entries for this client (uses composite index for ORDER BY)
+          db.all(
+            `SELECT id, hours, description, date, created_at, updated_at
+             FROM work_entries 
+             WHERE client_id = ? AND user_email = ? 
+             ORDER BY date DESC`,
+            [clientId, req.userEmail],
+            (entriesErr, workEntries) => {
+              if (entriesErr) {
+                console.error('Database error:', entriesErr);
+                return res.status(500).json({ error: 'Internal server error' });
+              }
+              
+              res.json({
+                client: client,
+                workEntries: workEntries,
+                totalHours: totals ? Number(totals.total_hours) : 0,
+                entryCount: totals ? totals.entry_count : workEntries.length
+              });
+            }
+          );
         }
       );
     }
   );
 });
 
-// Export client report as CSV
+// Export client report as CSV (streamed directly to response without temp files)
 router.get('/export/csv/:clientId', (req, res) => {
   const clientId = parseInt(req.params.clientId);
   
@@ -100,46 +119,21 @@ router.get('/export/csv/:clientId', (req, res) => {
             return res.status(500).json({ error: 'Internal server error' });
           }
           
-          // Create temporary CSV file
           const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
           const filename = `${client.name.replace(/[^a-zA-Z0-9]/g, '_')}_report_${timestamp}.csv`;
-          const tempPath = path.join(__dirname, '../../temp', filename);
           
-          // Ensure temp directory exists
-          const tempDir = path.dirname(tempPath);
-          if (!fs.existsSync(tempDir)) {
-            fs.mkdirSync(tempDir, { recursive: true });
+          res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+          res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+          
+          const lines = ['Date,Hours,Description,Created At'];
+          for (let i = 0; i < workEntries.length; i++) {
+            const entry = workEntries[i];
+            lines.push(
+              `${escapeCsvField(entry.date)},${escapeCsvField(entry.hours)},${escapeCsvField(entry.description)},${escapeCsvField(entry.created_at)}`
+            );
           }
           
-          const csvWriter = createCsvWriter({
-            path: tempPath,
-            header: [
-              { id: 'date', title: 'Date' },
-              { id: 'hours', title: 'Hours' },
-              { id: 'description', title: 'Description' },
-              { id: 'created_at', title: 'Created At' }
-            ]
-          });
-          
-          csvWriter.writeRecords(workEntries)
-            .then(() => {
-              // Send file and clean up
-              res.download(tempPath, filename, (err) => {
-                if (err) {
-                  console.error('Error sending file:', err);
-                }
-                // Clean up temp file
-                fs.unlink(tempPath, (unlinkErr) => {
-                  if (unlinkErr) {
-                    console.error('Error deleting temp file:', unlinkErr);
-                  }
-                });
-              });
-            })
-            .catch((error) => {
-              console.error('Error creating CSV:', error);
-              res.status(500).json({ error: 'Failed to generate CSV report' });
-            });
+          res.end(`${lines.join('\n')}\n`);
         }
       );
     }
