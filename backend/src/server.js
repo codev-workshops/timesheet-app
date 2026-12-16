@@ -62,16 +62,17 @@ app.use('*', (req, res) => {
 });
 
 // Initialize database and start server
-async function startServer(port = PORT) {
+async function startServer(port = PORT, host) {
   try {
     await initializeDatabase();
     return new Promise((resolve) => {
-      const server = app.listen(port, () => {
+      const onListen = () => {
         const actualPort = server.address().port;
         console.log(`Server running on port ${actualPort}`);
         console.log(`Health check: http://localhost:${actualPort}/health`);
         resolve(server);
-      });
+      };
+      const server = host ? app.listen(port, host, onListen) : app.listen(port, onListen);
     });
   } catch (error) {
     console.error('Failed to start server:', error);

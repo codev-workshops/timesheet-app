@@ -215,7 +215,7 @@ async function benchmarkEndpoint(name, fn) {
 
 async function main() {
   const { outputPath } = parseArgs();
-  const server = await app.startServer(0);
+  const server = await app.startServer(0, '127.0.0.1');
   const port = server.address().port;
 
   try {
