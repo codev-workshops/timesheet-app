@@ -39,7 +39,7 @@ describe('Client Routes', () => {
   });
 
   describe('GET /api/clients', () => {
-    test('should return all clients for authenticated user', async () => {
+    test('should return all clients across all users', async () => {
       const mockClients = [
         { id: 1, name: 'Client A', description: 'Desc A', created_at: '2024-01-01', updated_at: '2024-01-01' },
         { id: 2, name: 'Client B', description: 'Desc B', created_at: '2024-01-02', updated_at: '2024-01-02' }
@@ -54,8 +54,13 @@ describe('Client Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ clients: mockClients });
       expect(mockDb.all).toHaveBeenCalledWith(
+        expect.not.stringContaining('user_email'),
+        [],
+        expect.any(Function)
+      );
+      expect(mockDb.all).toHaveBeenCalledWith(
         expect.stringContaining('SELECT id, name, description'),
-        ['test@example.com'],
+        [],
         expect.any(Function)
       );
     });
@@ -95,6 +100,11 @@ describe('Client Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ client: mockClient });
+      expect(mockDb.get).toHaveBeenCalledWith(
+        expect.not.stringContaining('user_email'),
+        [1],
+        expect.any(Function)
+      );
     });
 
     test('should return 404 if client not found', async () => {
@@ -223,6 +233,17 @@ describe('Client Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body.message).toBe('Client updated successfully');
       expect(response.body.client).toEqual(updatedClient);
+      expect(mockDb.get).toHaveBeenNthCalledWith(
+        1,
+        'SELECT id FROM clients WHERE id = ?',
+        [1],
+        expect.any(Function)
+      );
+      expect(mockDb.run).toHaveBeenCalledWith(
+        expect.not.stringContaining('user_email'),
+        ['Updated Name', 1],
+        expect.any(Function)
+      );
     });
 
     test('should update client description', async () => {
@@ -276,6 +297,39 @@ describe('Client Routes', () => {
     });
   });
 
+  describe('DELETE /api/clients', () => {
+    test('should delete all clients without user_email scoping', async () => {
+      mockDb.run.mockImplementation(function(query, params, callback) {
+        this.changes = 3;
+        callback.call(this, null);
+      });
+
+      const response = await request(app).delete('/api/clients');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({
+        message: 'All clients deleted successfully',
+        deletedCount: 3
+      });
+      expect(mockDb.run).toHaveBeenCalledWith(
+        'DELETE FROM clients',
+        [],
+        expect.any(Function)
+      );
+    });
+
+    test('should handle database error when deleting all clients', async () => {
+      mockDb.run.mockImplementation((query, params, callback) => {
+        callback(new Error('Delete all failed'));
+      });
+
+      const response = await request(app).delete('/api/clients');
+
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({ error: 'Failed to delete clients' });
+    });
+  });
+
   describe('DELETE /api/clients/:id', () => {
     test('should delete existing client', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
@@ -290,6 +344,16 @@ describe('Client Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ message: 'Client deleted successfully' });
+      expect(mockDb.get).toHaveBeenCalledWith(
+        'SELECT id FROM clients WHERE id = ?',
+        [1],
+        expect.any(Function)
+      );
+      expect(mockDb.run).toHaveBeenCalledWith(
+        'DELETE FROM clients WHERE id = ?',
+        [1],
+        expect.any(Function)
+      );
     });
 
     test('should return 404 if client not found', async () => {

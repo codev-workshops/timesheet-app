@@ -145,21 +145,26 @@ describe('Report Routes', () => {
       expect(response.body).toEqual({ error: 'Internal server error' });
     });
 
-    test('should filter work entries by user email', async () => {
+    test('should aggregate all work entries for shared client without user_email filter', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(null, { id: 1, name: 'Test Client' });
       });
 
       mockDb.all.mockImplementation((query, params, callback) => {
-        expect(params).toEqual([1, 'test@example.com']);
+        expect(params).toEqual([1]);
         callback(null, []);
       });
 
       await request(app).get('/api/reports/client/1');
 
       expect(mockDb.all).toHaveBeenCalledWith(
-        expect.stringContaining('WHERE client_id = ? AND user_email = ?'),
-        [1, 'test@example.com'],
+        expect.stringContaining('WHERE client_id = ?'),
+        [1],
+        expect.any(Function)
+      );
+      expect(mockDb.all).toHaveBeenCalledWith(
+        expect.not.stringContaining('user_email'),
+        [1],
         expect.any(Function)
       );
     });
@@ -242,23 +247,28 @@ describe('Report Routes', () => {
     });
   });
 
-  describe('Data Isolation', () => {
-    test('should only return data for authenticated user', async () => {
+  describe('Shared Client Access', () => {
+    test('should look up client and aggregate work entries without user_email scoping', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
-        expect(params).toContain('test@example.com');
+        expect(params).toEqual([1]);
         callback(null, { id: 1, name: 'Test Client' });
       });
 
       mockDb.all.mockImplementation((query, params, callback) => {
-        expect(params).toContain('test@example.com');
+        expect(params).toEqual([1]);
         callback(null, []);
       });
 
       await request(app).get('/api/reports/client/1');
 
       expect(mockDb.get).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.arrayContaining(['test@example.com']),
+        'SELECT id, name FROM clients WHERE id = ?',
+        [1],
+        expect.any(Function)
+      );
+      expect(mockDb.all).toHaveBeenCalledWith(
+        expect.not.stringContaining('user_email'),
+        [1],
         expect.any(Function)
       );
     });
@@ -346,8 +356,13 @@ describe('Report Routes', () => {
       await request(app).get('/api/reports/export/csv/1');
 
       expect(mockDb.get).toHaveBeenCalledWith(
-        expect.stringContaining('SELECT id, name FROM clients'),
-        expect.arrayContaining([1, 'test@example.com']),
+        'SELECT id, name FROM clients WHERE id = ?',
+        [1],
+        expect.any(Function)
+      );
+      expect(mockDb.all).toHaveBeenCalledWith(
+        expect.not.stringContaining('user_email'),
+        [1],
         expect.any(Function)
       );
     });
@@ -401,6 +416,41 @@ describe('Report Routes', () => {
 
       expect(fs.mkdirSync).not.toHaveBeenCalled();
     });
+
+    test('should neutralize CSV formula injection characters in exported records', async () => {
+      const mockClient = { id: 1, name: 'Test Client' };
+      const mockWorkEntries = [
+        { date: '2024-01-01', hours: 5, description: '=CMD("calc")', created_at: '2024-01-01' },
+        { date: '2024-01-02', hours: 3, description: '+1+1', created_at: '2024-01-02' },
+        { date: '2024-01-03', hours: 2, description: '-2+3', created_at: '2024-01-03' },
+        { date: '2024-01-04', hours: 1, description: '@SUM(A1:A2)', created_at: '2024-01-04' },
+        { date: '2024-01-05', hours: 4, description: 'Normal description', created_at: '2024-01-05' }
+      ];
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, mockClient);
+      });
+
+      mockDb.all.mockImplementation((query, params, callback) => {
+        callback(null, mockWorkEntries);
+      });
+
+      const writeRecordsMock = jest.fn().mockRejectedValue(new Error('Stop before download'));
+      const csvWriter = require('csv-writer');
+      csvWriter.createObjectCsvWriter.mockReturnValue({
+        writeRecords: writeRecordsMock
+      });
+
+      await request(app).get('/api/reports/export/csv/1');
+
+      expect(writeRecordsMock).toHaveBeenCalledWith([
+        { date: '2024-01-01', hours: 5, description: '\'=CMD("calc")', created_at: '2024-01-01' },
+        { date: '2024-01-02', hours: 3, description: '\'+1+1', created_at: '2024-01-02' },
+        { date: '2024-01-03', hours: 2, description: '\'-2+3', created_at: '2024-01-03' },
+        { date: '2024-01-04', hours: 1, description: '\'@SUM(A1:A2)', created_at: '2024-01-04' },
+        { date: '2024-01-05', hours: 4, description: 'Normal description', created_at: '2024-01-05' }
+      ]);
+    });
   });
 
 
@@ -432,10 +482,57 @@ describe('Report Routes', () => {
       await request(app).get('/api/reports/export/pdf/1');
 
       expect(mockDb.get).toHaveBeenCalledWith(
-        expect.stringContaining('SELECT id, name FROM clients'),
-        expect.arrayContaining([1, 'test@example.com']),
+        'SELECT id, name FROM clients WHERE id = ?',
+        [1],
         expect.any(Function)
       );
+      expect(mockDb.all).toHaveBeenCalledWith(
+        expect.not.stringContaining('user_email'),
+        [1],
+        expect.any(Function)
+      );
+    });
+
+    test('should align all PDF row columns to new page y-coordinate after page break', async () => {
+      const PDFDocument = require('pdfkit');
+      const mockDoc = {
+        y: 710,
+        fontSize: jest.fn().mockReturnThis(),
+        text: jest.fn().mockReturnThis(),
+        moveDown: jest.fn().mockReturnThis(),
+        moveTo: jest.fn().mockReturnThis(),
+        lineTo: jest.fn().mockReturnThis(),
+        stroke: jest.fn().mockReturnThis(),
+        addPage: jest.fn(function() {
+          this.y = 50;
+          return this;
+        }),
+        pipe: jest.fn((res) => {
+          mockDoc._res = res;
+        }),
+        end: jest.fn(() => {
+          mockDoc._res.end();
+        })
+      };
+      PDFDocument.mockImplementationOnce(() => mockDoc);
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, { id: 1, name: 'Test Client' });
+      });
+
+      mockDb.all.mockImplementation((query, params, callback) => {
+        callback(null, [
+          { date: '2024-01-01', hours: 3.5, description: 'Page break row', created_at: '2024-01-01' }
+        ]);
+      });
+
+      const response = await request(app).get('/api/reports/export/pdf/1');
+
+      expect(response.status).toBe(200);
+      expect(mockDoc.addPage).toHaveBeenCalledTimes(1);
+      expect(mockDoc.text).toHaveBeenCalledWith('2024-01-01', 50, 50, { width: 100 });
+      expect(mockDoc.text).toHaveBeenCalledWith('3.5', 150, 50, { width: 80 });
+      expect(mockDoc.text).toHaveBeenCalledWith('Page break row', 230, 50, { width: 300 });
     });
   });
 });
