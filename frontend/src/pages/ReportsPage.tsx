@@ -29,7 +29,8 @@ import {
 } from '@mui/icons-material';
 import { useQuery } from '@tanstack/react-query';
 import apiClient from '../api/client';
-import { type ClientReport } from '../types/api';
+import { type Client, type ClientReport } from '../types/api';
+import { formatClientOptionLabel } from '../utils/clientLabel';
 
 const ReportsPage: React.FC = () => {
   const [selectedClientId, setSelectedClientId] = useState<number>(0);
@@ -133,9 +134,9 @@ const ReportsPage: React.FC = () => {
                     label="Select Client"
                   >
                     <MenuItem value={0}>Choose a client...</MenuItem>
-                    {clients.map((c: { id: number; name: string }) => (
+                    {clients.map((c: Client) => (
                       <MenuItem key={c.id} value={c.id}>
-                        {c.name}
+                        {formatClientOptionLabel(c, clients)}
                       </MenuItem>
                     ))}
                   </Select>

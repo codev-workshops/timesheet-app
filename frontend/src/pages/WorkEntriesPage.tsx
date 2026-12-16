@@ -34,7 +34,8 @@ import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
 import apiClient from '../api/client';
-import { type WorkEntry } from '../types/api';
+import { type Client, type WorkEntry } from '../types/api';
+import { formatClientOptionLabel } from '../utils/clientLabel';
 
 const WorkEntriesPage: React.FC = () => {
   const [open, setOpen] = useState(false);
@@ -298,9 +299,9 @@ const WorkEntriesPage: React.FC = () => {
                   onChange={(e) => setFormData({ ...formData, clientId: Number(e.target.value) })}
                   disabled={createMutation.isPending || updateMutation.isPending}
                 >
-                  {clients.map((client: { id: number; name: string }) => (
+                  {clients.map((client: Client) => (
                     <MenuItem key={client.id} value={client.id}>
-                      {client.name}
+                      {formatClientOptionLabel(client, clients)}
                     </MenuItem>
                   ))}
                 </Select>

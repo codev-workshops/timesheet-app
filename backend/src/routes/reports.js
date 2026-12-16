@@ -8,6 +8,18 @@ const fs = require('fs');
 
 const router = express.Router();
 
+// Prefix spreadsheet formula triggers to prevent CSV formula injection
+function sanitizeCsvCell(value) {
+  if (value === null || value === undefined) {
+    return value;
+  }
+  const str = String(value);
+  if (/^[\t\r\n ]*[=+\-@]|^[\t\r]/.test(str)) {
+    return `'${str}`;
+  }
+  return value;
+}
+
 // All routes require authentication
 router.use(authenticateUser);
 
@@ -121,7 +133,15 @@ router.get('/export/csv/:clientId', (req, res) => {
             ]
           });
           
-          csvWriter.writeRecords(workEntries)
+          const sanitizedEntries = workEntries.map((entry) => ({
+            ...entry,
+            date: sanitizeCsvCell(entry.date),
+            hours: sanitizeCsvCell(entry.hours),
+            description: sanitizeCsvCell(entry.description),
+            created_at: sanitizeCsvCell(entry.created_at)
+          }));
+
+          csvWriter.writeRecords(sanitizedEntries)
             .then(() => {
               // Send file and clean up
               res.download(tempPath, filename, (err) => {
@@ -217,16 +237,15 @@ router.get('/export/pdf/:clientId', (req, res) => {
           
           // Add work entries
           workEntries.forEach((entry, index) => {
-            const y = doc.y;
-            
             // Check if we need a new page
-            if (y > 700) {
+            if (doc.y > 700) {
               doc.addPage();
             }
-            
-            doc.text(entry.date, 50, doc.y, { width: 100 });
-            doc.text(entry.hours.toString(), 150, y, { width: 80 });
-            doc.text(entry.description || 'No description', 230, y, { width: 300 });
+
+            const rowY = doc.y;
+            doc.text(String(entry.date), 50, rowY, { width: 100 });
+            doc.text(entry.hours.toString(), 150, rowY, { width: 80 });
+            doc.text(entry.description || 'No description', 230, rowY, { width: 300 });
             doc.moveDown();
             
             // Add separator line every 5 entries

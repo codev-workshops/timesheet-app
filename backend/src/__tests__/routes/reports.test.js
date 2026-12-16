@@ -416,6 +416,41 @@ describe('Report Routes', () => {
 
       expect(fs.mkdirSync).not.toHaveBeenCalled();
     });
+
+    test('should neutralize CSV formula injection characters in exported records', async () => {
+      const mockClient = { id: 1, name: 'Test Client' };
+      const mockWorkEntries = [
+        { date: '2024-01-01', hours: 5, description: '=CMD("calc")', created_at: '2024-01-01' },
+        { date: '2024-01-02', hours: 3, description: '+1+1', created_at: '2024-01-02' },
+        { date: '2024-01-03', hours: 2, description: '-2+3', created_at: '2024-01-03' },
+        { date: '2024-01-04', hours: 1, description: '@SUM(A1:A2)', created_at: '2024-01-04' },
+        { date: '2024-01-05', hours: 4, description: 'Normal description', created_at: '2024-01-05' }
+      ];
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, mockClient);
+      });
+
+      mockDb.all.mockImplementation((query, params, callback) => {
+        callback(null, mockWorkEntries);
+      });
+
+      const writeRecordsMock = jest.fn().mockRejectedValue(new Error('Stop before download'));
+      const csvWriter = require('csv-writer');
+      csvWriter.createObjectCsvWriter.mockReturnValue({
+        writeRecords: writeRecordsMock
+      });
+
+      await request(app).get('/api/reports/export/csv/1');
+
+      expect(writeRecordsMock).toHaveBeenCalledWith([
+        { date: '2024-01-01', hours: 5, description: '\'=CMD("calc")', created_at: '2024-01-01' },
+        { date: '2024-01-02', hours: 3, description: '\'+1+1', created_at: '2024-01-02' },
+        { date: '2024-01-03', hours: 2, description: '\'-2+3', created_at: '2024-01-03' },
+        { date: '2024-01-04', hours: 1, description: '\'@SUM(A1:A2)', created_at: '2024-01-04' },
+        { date: '2024-01-05', hours: 4, description: 'Normal description', created_at: '2024-01-05' }
+      ]);
+    });
   });
 
 
@@ -456,6 +491,48 @@ describe('Report Routes', () => {
         [1],
         expect.any(Function)
       );
+    });
+
+    test('should align all PDF row columns to new page y-coordinate after page break', async () => {
+      const PDFDocument = require('pdfkit');
+      const mockDoc = {
+        y: 710,
+        fontSize: jest.fn().mockReturnThis(),
+        text: jest.fn().mockReturnThis(),
+        moveDown: jest.fn().mockReturnThis(),
+        moveTo: jest.fn().mockReturnThis(),
+        lineTo: jest.fn().mockReturnThis(),
+        stroke: jest.fn().mockReturnThis(),
+        addPage: jest.fn(function() {
+          this.y = 50;
+          return this;
+        }),
+        pipe: jest.fn((res) => {
+          mockDoc._res = res;
+        }),
+        end: jest.fn(() => {
+          mockDoc._res.end();
+        })
+      };
+      PDFDocument.mockImplementationOnce(() => mockDoc);
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, { id: 1, name: 'Test Client' });
+      });
+
+      mockDb.all.mockImplementation((query, params, callback) => {
+        callback(null, [
+          { date: '2024-01-01', hours: 3.5, description: 'Page break row', created_at: '2024-01-01' }
+        ]);
+      });
+
+      const response = await request(app).get('/api/reports/export/pdf/1');
+
+      expect(response.status).toBe(200);
+      expect(mockDoc.addPage).toHaveBeenCalledTimes(1);
+      expect(mockDoc.text).toHaveBeenCalledWith('2024-01-01', 50, 50, { width: 100 });
+      expect(mockDoc.text).toHaveBeenCalledWith('3.5', 150, 50, { width: 80 });
+      expect(mockDoc.text).toHaveBeenCalledWith('Page break row', 230, 50, { width: 300 });
     });
   });
 });
