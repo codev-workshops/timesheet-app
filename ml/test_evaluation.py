@@ -157,3 +157,14 @@ def test_select_best_model_supports_tie_breakers() -> None:
         {"model": "random_forest", "mae": 0.35, "rmse": 0.45},
     ]
     assert evaluate.select_best_model(records)["model"] == "ridge"
+
+
+def test_render_overall_skips_winner_on_incompatible_holdouts() -> None:
+    records = [
+        {"model": "ridge", "split": "chronological", "mae": 0.33, "rmse": 0.44, "n_train": 255, "n_test": 65, "baseline": None, "segments": {}, "raw": {}},
+        {"model": "gradient_boosting", "split": "unknown", "mae": 0.34, "rmse": 0.43, "n_train": 256, "n_test": 64, "baseline": None, "segments": {}, "raw": {}},
+    ]
+    section = evaluate.render_overall_section(records)
+    assert "(best)" not in section
+    assert "Selected best model:" not in section
+    assert "incompatible holdouts" in section

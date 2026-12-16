@@ -132,9 +132,24 @@ def flatten_segments(segments: dict[str, dict[str, dict[str, Any]]]) -> list[dic
     return rows
 
 
+def holdout_signature(record: dict[str, Any]) -> tuple[str, int, int, Any]:
+    raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
+    split = record.get("split", "unknown")
+    seed = raw.get("random_state") if split != "chronological" else None
+    return (split, int(record.get("n_train", 0)), int(record.get("n_test", 0)), seed)
+
+
+def are_holdouts_compatible(records: list[dict[str, Any]]) -> bool:
+    if len(records) <= 1:
+        return True
+    signatures = {holdout_signature(rec) for rec in records}
+    return len(signatures) == 1
+
+
 def render_overall_section(records: list[dict[str, Any]]) -> str:
+    compatible = are_holdouts_compatible(records)
     ranked = sorted(records, key=model_selection_key)
-    best = ranked[0]
+    best = ranked[0] if compatible else None
     lines = [
         "## Overall Comparison",
         "",
@@ -147,7 +162,7 @@ def render_overall_section(records: list[dict[str, Any]]) -> str:
         base_rmse = float(base["rmse"]) if base and "rmse" in base else None
         base_mae_str = f"{base_mae:.6f}" if base_mae is not None else "N/A"
         base_rmse_str = f"{base_rmse:.6f}" if base_rmse is not None else "N/A"
-        label = f"**{rec['model']}** (best)" if rec is best and len(ranked) > 1 else rec["model"]
+        label = f"**{rec['model']}** (best)" if best is not None and rec is best and len(ranked) > 1 else rec["model"]
         lines.append(
             f"| {label} | {rec['split']} | {rec['mae']:.6f} | {rec['rmse']:.6f} | "
             f"{base_mae_str} | {format_delta(rec['mae'], base_mae)} | "
@@ -155,11 +170,19 @@ def render_overall_section(records: list[dict[str, Any]]) -> str:
             f"{rec['n_train']} | {rec['n_test']} |"
         )
     lines.append("")
-    lines.append(
-        "Selection criteria (matches `ml/artifacts/best.json`): lowest MAE, "
-        "tie-break lowest RMSE, then simpler model (`ridge` < `random_forest` < `gradient_boosting`)."
-    )
-    lines.append(f"Selected best model: **{best['model']}** (MAE={best['mae']:.6f}, RMSE={best['rmse']:.6f}).")
+    if not compatible:
+        splits = sorted({rec["split"] for rec in records})
+        lines.append(
+            f"Warning: Models were evaluated on incompatible holdouts (splits: {', '.join(splits)}) "
+            "— skipping best-model selection. Re-run all models with the same `--split` and `--test-size` "
+            "for an apples-to-apples comparison."
+        )
+    else:
+        lines.append(
+            "Selection criteria (matches `ml/artifacts/best.json`): lowest MAE, "
+            "tie-break lowest RMSE, then simpler model (`ridge` < `random_forest` < `gradient_boosting`)."
+        )
+        lines.append(f"Selected best model: **{best['model']}** (MAE={best['mae']:.6f}, RMSE={best['rmse']:.6f}).")
     return "\n".join(lines)
 
 
