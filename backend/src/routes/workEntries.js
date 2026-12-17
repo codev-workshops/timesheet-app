@@ -8,6 +8,15 @@ const router = express.Router();
 // All routes require authentication
 router.use(authenticateUser);
 
+function formatWorkEntry(row) {
+  return {
+    ...row,
+    is_billed: Boolean(row.invoice_id),
+    invoice_id: row.invoice_id ?? null,
+    invoice_number: row.invoice_number ?? null
+  };
+}
+
 // Get all work entries for authenticated user (with optional client filter)
 router.get('/', (req, res) => {
   const { clientId } = req.query;
@@ -15,9 +24,12 @@ router.get('/', (req, res) => {
   
   let query = `
     SELECT we.id, we.client_id, we.hours, we.description, we.date, 
-           we.created_at, we.updated_at, c.name as client_name
+           we.created_at, we.updated_at, c.name as client_name,
+           inv.id as invoice_id, inv.invoice_number as invoice_number
     FROM work_entries we
     JOIN clients c ON we.client_id = c.id
+    LEFT JOIN invoice_line_items ili ON ili.work_entry_id = we.id
+    LEFT JOIN invoices inv ON ili.invoice_id = inv.id AND inv.status != 'void'
     WHERE we.user_email = ?
   `;
   
@@ -40,7 +52,7 @@ router.get('/', (req, res) => {
       return res.status(500).json({ error: 'Internal server error' });
     }
     
-    res.json({ workEntries: rows });
+    res.json({ workEntries: rows.map(formatWorkEntry) });
   });
 });
 
@@ -56,9 +68,12 @@ router.get('/:id', (req, res) => {
   
   db.get(
     `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
-            we.created_at, we.updated_at, c.name as client_name
+            we.created_at, we.updated_at, c.name as client_name,
+            inv.id as invoice_id, inv.invoice_number as invoice_number
      FROM work_entries we
      JOIN clients c ON we.client_id = c.id
+     LEFT JOIN invoice_line_items ili ON ili.work_entry_id = we.id
+     LEFT JOIN invoices inv ON ili.invoice_id = inv.id AND inv.status != 'void'
      WHERE we.id = ? AND we.user_email = ?`,
     [workEntryId, req.userEmail],
     (err, row) => {
@@ -71,7 +86,7 @@ router.get('/:id', (req, res) => {
         return res.status(404).json({ error: 'Work entry not found' });
       }
       
-      res.json({ workEntry: row });
+      res.json({ workEntry: formatWorkEntry(row) });
     }
   );
 });
@@ -170,27 +185,46 @@ router.put('/:id', (req, res, next) => {
           return res.status(404).json({ error: 'Work entry not found' });
         }
 
-        // If clientId is being updated, verify it belongs to user
-        if (value.clientId) {
-          db.get(
-            'SELECT id FROM clients WHERE id = ? AND user_email = ?',
-            [value.clientId, req.userEmail],
-            (err, clientRow) => {
-              if (err) {
-                console.error('Database error:', err);
-                return res.status(500).json({ error: 'Internal server error' });
-              }
+        // Prevent modifying a work entry linked to a non-void invoice
+        db.get(
+          `SELECT ili.id
+           FROM invoice_line_items ili
+           JOIN invoices inv ON ili.invoice_id = inv.id
+           WHERE ili.work_entry_id = ? AND inv.status != 'void'`,
+          [workEntryId],
+          (err, billedRow) => {
+            if (err) {
+              console.error('Database error:', err);
+              return res.status(500).json({ error: 'Internal server error' });
+            }
 
-              if (!clientRow) {
-                return res.status(400).json({ error: 'Client not found or does not belong to user' });
-              }
+            if (billedRow) {
+              return res.status(409).json({ error: 'Cannot modify or delete a billed work entry' });
+            }
 
+            // If clientId is being updated, verify it belongs to user
+            if (value.clientId) {
+              db.get(
+                'SELECT id FROM clients WHERE id = ? AND user_email = ?',
+                [value.clientId, req.userEmail],
+                (err, clientRow) => {
+                  if (err) {
+                    console.error('Database error:', err);
+                    return res.status(500).json({ error: 'Internal server error' });
+                  }
+
+                  if (!clientRow) {
+                    return res.status(400).json({ error: 'Client not found or does not belong to user' });
+                  }
+
+                  performUpdate();
+                }
+              );
+            } else {
               performUpdate();
             }
-          );
-        } else {
-          performUpdate();
-        }
+          }
+        );
 
         function performUpdate() {
           // Build update query dynamically
@@ -280,18 +314,37 @@ router.delete('/:id', (req, res) => {
       if (!row) {
         return res.status(404).json({ error: 'Work entry not found' });
       }
-      
-      // Delete work entry
-      db.run(
-        'DELETE FROM work_entries WHERE id = ? AND user_email = ?',
-        [workEntryId, req.userEmail],
-        function(err) {
+
+      // Prevent deleting a work entry linked to a non-void invoice
+      db.get(
+        `SELECT ili.id
+         FROM invoice_line_items ili
+         JOIN invoices inv ON ili.invoice_id = inv.id
+         WHERE ili.work_entry_id = ? AND inv.status != 'void'`,
+        [workEntryId],
+        (err, billedRow) => {
           if (err) {
             console.error('Database error:', err);
-            return res.status(500).json({ error: 'Failed to delete work entry' });
+            return res.status(500).json({ error: 'Internal server error' });
           }
-          
-          res.json({ message: 'Work entry deleted successfully' });
+
+          if (billedRow) {
+            return res.status(409).json({ error: 'Cannot modify or delete a billed work entry' });
+          }
+
+          // Delete work entry
+          db.run(
+            'DELETE FROM work_entries WHERE id = ? AND user_email = ?',
+            [workEntryId, req.userEmail],
+            function(err) {
+              if (err) {
+                console.error('Database error:', err);
+                return res.status(500).json({ error: 'Failed to delete work entry' });
+              }
+              
+              res.json({ message: 'Work entry deleted successfully' });
+            }
+          );
         }
       );
     }

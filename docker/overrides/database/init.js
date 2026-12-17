@@ -56,6 +56,12 @@ async function initializeDatabase() {
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           name TEXT NOT NULL,
           description TEXT,
+          department TEXT,
+          email TEXT,
+          hourly_rate DECIMAL(10,2),
+          currency TEXT DEFAULT 'USD',
+          billing_address TEXT,
+          tax_id TEXT,
           user_email TEXT NOT NULL,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
           updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -79,14 +85,119 @@ async function initializeDatabase() {
         )
       `);
 
+      // Create invoices table
+      database.run(`
+        CREATE TABLE IF NOT EXISTS invoices (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          invoice_number TEXT NOT NULL,
+          client_id INTEGER,
+          user_email TEXT NOT NULL,
+          status TEXT NOT NULL CHECK(status IN ('draft','sent','paid','void')) DEFAULT 'draft',
+          issue_date DATE NOT NULL,
+          due_date DATE NOT NULL,
+          period_start DATE NOT NULL,
+          period_end DATE NOT NULL,
+          hourly_rate DECIMAL(10,2) NOT NULL,
+          currency TEXT NOT NULL DEFAULT 'USD',
+          subtotal DECIMAL(10,2) NOT NULL,
+          tax_rate DECIMAL(5,2) NOT NULL DEFAULT 0,
+          tax_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
+          total DECIMAL(10,2) NOT NULL,
+          notes TEXT,
+          client_name_snapshot TEXT NOT NULL,
+          client_address_snapshot TEXT,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE (user_email, invoice_number),
+          FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE SET NULL,
+          FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE
+        )
+      `);
+
+      // Create invoice_line_items table
+      database.run(`
+        CREATE TABLE IF NOT EXISTS invoice_line_items (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          invoice_id INTEGER NOT NULL,
+          work_entry_id INTEGER UNIQUE,
+          hours DECIMAL(5,2) NOT NULL,
+          rate DECIMAL(10,2) NOT NULL,
+          amount DECIMAL(10,2) NOT NULL,
+          description TEXT,
+          date DATE NOT NULL,
+          FOREIGN KEY (invoice_id) REFERENCES invoices (id) ON DELETE CASCADE
+        )
+      `);
+
+      // Create user_settings table
+      database.run(`
+        CREATE TABLE IF NOT EXISTS user_settings (
+          user_email TEXT PRIMARY KEY,
+          invoice_prefix TEXT NOT NULL DEFAULT 'INV',
+          next_invoice_number INTEGER NOT NULL DEFAULT 1,
+          default_payment_terms_days INTEGER NOT NULL DEFAULT 30,
+          business_name TEXT,
+          business_address TEXT,
+          FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE
+        )
+      `);
+
       // Create indexes for better performance
       database.run(`CREATE INDEX IF NOT EXISTS idx_clients_user_email ON clients (user_email)`);
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_client_id ON work_entries (client_id)`);
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_user_email ON work_entries (user_email)`);
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_date ON work_entries (date)`);
+      database.run(`CREATE INDEX IF NOT EXISTS idx_invoices_user_email ON invoices (user_email)`);
+      database.run(`CREATE INDEX IF NOT EXISTS idx_invoices_client_id ON invoices (client_id)`);
+      database.run(`CREATE INDEX IF NOT EXISTS idx_invoices_status ON invoices (status)`);
+      database.run(`CREATE INDEX IF NOT EXISTS idx_invoice_line_items_invoice_id ON invoice_line_items (invoice_id)`);
 
-      console.log('Database tables created successfully');
-      resolve();
+      const clientMigrationColumns = [
+        { name: 'department', definition: 'TEXT' },
+        { name: 'email', definition: 'TEXT' },
+        { name: 'hourly_rate', definition: 'DECIMAL(10,2)' },
+        { name: 'currency', definition: "TEXT DEFAULT 'USD'" },
+        { name: 'billing_address', definition: 'TEXT' },
+        { name: 'tax_id', definition: 'TEXT' }
+      ];
+
+      if (typeof database.all === 'function') {
+        database.all('PRAGMA table_info(clients)', (err, cols) => {
+          if (err) {
+            return reject(err);
+          }
+          const existing = new Set((cols || []).map((c) => c.name));
+          const missing = clientMigrationColumns.filter((col) => !existing.has(col.name));
+          if (missing.length === 0) {
+            console.log('Database tables created successfully');
+            return resolve();
+          }
+          database.serialize(() => {
+            let remaining = missing.length;
+            let failed = false;
+            for (const col of missing) {
+              database.run(
+                `ALTER TABLE clients ADD COLUMN ${col.name} ${col.definition}`,
+                (alterErr) => {
+                  if (failed) return;
+                  if (alterErr) {
+                    failed = true;
+                    return reject(alterErr);
+                  }
+                  remaining -= 1;
+                  if (remaining === 0) {
+                    console.log('Database tables created successfully');
+                    resolve();
+                  }
+                }
+              );
+            }
+          });
+        });
+      } else {
+        console.log('Database tables created successfully');
+        resolve();
+      }
     });
   });
 }
