@@ -23,6 +23,7 @@ import {
   Select,
   MenuItem,
   Chip,
+  Tooltip,
 } from '@mui/material';
 import {
   Add as AddIcon,
@@ -219,60 +220,101 @@ const WorkEntriesPage: React.FC = () => {
                     <TableCell>Date</TableCell>
                     <TableCell>Hours</TableCell>
                     <TableCell>Description</TableCell>
+                    <TableCell>Status</TableCell>
                     <TableCell align="right">Actions</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {workEntries.length > 0 ? (
-                    workEntries.map((entry: WorkEntry) => (
-                      <TableRow key={entry.id}>
-                        <TableCell>
-                          <Typography variant="subtitle1" fontWeight="medium">
-                            {entry.client_name}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Typography variant="body2">
-                            {new Date(entry.date).toLocaleDateString()}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Chip 
-                            label={`${entry.hours} hours`} 
-                            color="primary" 
-                            variant="outlined" 
-                          />
-                        </TableCell>
-                        <TableCell>
-                          {entry.description ? (
-                            <Typography variant="body2" color="text.secondary">
-                              {entry.description}
+                    workEntries.map((entry: WorkEntry) => {
+                      const isBilled = Boolean(entry.is_billed);
+                      return (
+                        <TableRow key={entry.id}>
+                          <TableCell>
+                            <Typography variant="subtitle1" fontWeight="medium">
+                              {entry.client_name}
                             </Typography>
-                          ) : (
-                            <Chip label="No description" size="small" variant="outlined" />
-                          )}
-                        </TableCell>
-                        <TableCell align="right">
-                          <IconButton
-                            onClick={() => handleOpen(entry)}
-                            color="primary"
-                            size="small"
-                          >
-                            <EditIcon />
-                          </IconButton>
-                          <IconButton
-                            onClick={() => handleDelete(entry)}
-                            color="error"
-                            size="small"
-                          >
-                            <DeleteIcon />
-                          </IconButton>
-                        </TableCell>
-                      </TableRow>
-                    ))
+                          </TableCell>
+                          <TableCell>
+                            <Typography variant="body2">
+                              {new Date(entry.date).toLocaleDateString()}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>
+                            <Chip
+                              label={`${entry.hours} hours`}
+                              color="primary"
+                              variant="outlined"
+                            />
+                          </TableCell>
+                          <TableCell>
+                            {entry.description ? (
+                              <Typography variant="body2" color="text.secondary">
+                                {entry.description}
+                              </Typography>
+                            ) : (
+                              <Chip label="No description" size="small" variant="outlined" />
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {isBilled ? (
+                              <Tooltip
+                                title={
+                                  entry.invoice_number
+                                    ? `Invoiced on ${entry.invoice_number}`
+                                    : 'Billed on an invoice'
+                                }
+                              >
+                                <Chip
+                                  label={
+                                    entry.invoice_number
+                                      ? `Billed (${entry.invoice_number})`
+                                      : 'Billed'
+                                  }
+                                  color="success"
+                                  size="small"
+                                />
+                              </Tooltip>
+                            ) : (
+                              <Chip label="Unbilled" size="small" variant="outlined" />
+                            )}
+                          </TableCell>
+                          <TableCell align="right">
+                            <Tooltip
+                              title={isBilled ? 'Billed entries cannot be edited' : 'Edit'}
+                            >
+                              <span>
+                                <IconButton
+                                  onClick={() => handleOpen(entry)}
+                                  color="primary"
+                                  size="small"
+                                  disabled={isBilled}
+                                >
+                                  <EditIcon />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                            <Tooltip
+                              title={isBilled ? 'Billed entries cannot be deleted' : 'Delete'}
+                            >
+                              <span>
+                                <IconButton
+                                  onClick={() => handleDelete(entry)}
+                                  color="error"
+                                  size="small"
+                                  disabled={isBilled}
+                                >
+                                  <DeleteIcon />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
                   ) : (
                     <TableRow>
-                      <TableCell colSpan={5} align="center">
+                      <TableCell colSpan={6} align="center">
                         <Typography color="text.secondary" sx={{ py: 3 }}>
                           No work entries found. Add your first work entry to get started.
                         </Typography>
