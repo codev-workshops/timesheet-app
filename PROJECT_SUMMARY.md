@@ -10,7 +10,7 @@ A full-stack web application for tracking employee hourly work across different 
 
 All original requirements have been fully implemented:
 
-- ✅ **User authentication** - Email-based login with JWT tokens
+- ✅ **User authentication** - Email + password registration and login with bcrypt hashing and JWT tokens
 - ✅ **Client management** - Full CRUD operations (Create, Read, Update, Delete)
 - ✅ **Work entry management** - Track hourly work with date, hours, and descriptions
 - ✅ **Reporting** - View detailed reports for each client
@@ -133,7 +133,7 @@ npm run dev
 ```
 
 **Access the app:**
-Open http://localhost:5173 and log in with any email address.
+Open http://localhost:5173, register an account with an email and password (min 8 characters), and log in.
 
 ---
 
@@ -145,9 +145,10 @@ Open http://localhost:5173 and log in with any email address.
 - For production, modify `backend/src/database/init.js` to use file-based SQLite
 
 ### Authentication
-- Email-only authentication (no password)
-- Assumes trusted internal network
-- Consider SSO integration for production
+- Email and password authentication (`POST /api/auth/register` and `POST /api/auth/login`)
+- Passwords hashed with `bcryptjs` and stored in `users.password_hash`
+- Signed JWTs (`jsonwebtoken`) sent via `Authorization: Bearer <token>` header; 24-hour default expiration
+- Uses `JWT_SECRET` environment variable with a documented development fallback (must be overridden in production)
 
 ### Environment Variables
 - Set strong `JWT_SECRET` in production

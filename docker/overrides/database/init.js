@@ -46,6 +46,7 @@ async function initializeDatabase() {
       database.run(`
         CREATE TABLE IF NOT EXISTS users (
           email TEXT PRIMARY KEY,
+          password_hash TEXT,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
       `);
@@ -85,8 +86,28 @@ async function initializeDatabase() {
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_user_email ON work_entries (user_email)`);
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_date ON work_entries (date)`);
 
-      console.log('Database tables created successfully');
-      resolve();
+      // Migrate existing users table if password_hash column is missing
+      database.all('PRAGMA table_info(users)', (err, columns) => {
+        if (err) {
+          console.error('Error checking users table schema:', err);
+          return reject(err);
+        }
+
+        const hasPasswordHash = Array.isArray(columns) && columns.some(col => col.name === 'password_hash');
+        if (!hasPasswordHash) {
+          database.run('ALTER TABLE users ADD COLUMN password_hash TEXT', (alterErr) => {
+            if (alterErr) {
+              console.error('Error adding password_hash column:', alterErr);
+              return reject(alterErr);
+            }
+            console.log('Database tables created successfully');
+            resolve();
+          });
+        } else {
+          console.log('Database tables created successfully');
+          resolve();
+        }
+      });
     });
   });
 }

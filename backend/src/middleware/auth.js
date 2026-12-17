@@ -1,11 +1,41 @@
+const jwt = require('jsonwebtoken');
 const { getDatabase } = require('../database/init');
 
-// Simple email-based authentication middleware
+// Development fallback secret; set JWT_SECRET env var in production
+const DEV_JWT_SECRET = 'dev-fallback-jwt-secret-change-in-production';
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h';
+
+function getJwtSecret() {
+  return process.env.JWT_SECRET || DEV_JWT_SECRET;
+}
+
+function signToken(email) {
+  return jwt.sign({ email }, getJwtSecret(), { expiresIn: JWT_EXPIRES_IN });
+}
+
+// JWT Bearer token authentication middleware
 function authenticateUser(req, res, next) {
-  const userEmail = req.headers['x-user-email'];
-  
-  if (!userEmail) {
-    return res.status(401).json({ error: 'User email required in x-user-email header' });
+  const authHeader = req.headers.authorization;
+
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Authorization token required' });
+  }
+
+  const token = authHeader.slice(7).trim();
+  if (!token) {
+    return res.status(401).json({ error: 'Authorization token required' });
+  }
+
+  let decoded;
+  try {
+    decoded = jwt.verify(token, getJwtSecret());
+  } catch (err) {
+    return res.status(401).json({ error: 'Invalid or expired token' });
+  }
+
+  const userEmail = decoded && decoded.email;
+  if (!userEmail || typeof userEmail !== 'string') {
+    return res.status(401).json({ error: 'Invalid token payload' });
   }
 
   // Validate email format
@@ -15,32 +45,25 @@ function authenticateUser(req, res, next) {
   }
 
   const db = getDatabase();
-  
-  // Check if user exists, create if not
+
   db.get('SELECT email FROM users WHERE email = ?', [userEmail], (err, row) => {
     if (err) {
       console.error('Database error:', err);
       return res.status(500).json({ error: 'Internal server error' });
     }
-    
+
     if (!row) {
-      // Create new user
-      db.run('INSERT INTO users (email) VALUES (?)', [userEmail], (err) => {
-        if (err) {
-          console.error('Error creating user:', err);
-          return res.status(500).json({ error: 'Failed to create user' });
-        }
-        
-        req.userEmail = userEmail;
-        next();
-      });
-    } else {
-      req.userEmail = userEmail;
-      next();
+      return res.status(401).json({ error: 'User not found' });
     }
+
+    req.userEmail = row.email;
+    next();
   });
 }
 
 module.exports = {
-  authenticateUser
+  authenticateUser,
+  getJwtSecret,
+  signToken,
+  DEV_JWT_SECRET
 };

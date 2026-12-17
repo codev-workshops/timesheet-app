@@ -9,10 +9,11 @@
 - For production, consider switching to file-based SQLite or a proper database
 
 ### Authentication Security
-- Email-only authentication assumes trusted network environment
-- No password protection - anyone with a valid company email can access
-- Consider integrating with company SSO for production use
-- JWT tokens expire after 24 hours
+- Password-based authentication with bcrypt-hashed passwords stored in SQLite (`password_hash`)
+- Users must register via `POST /api/auth/register` and sign in via `POST /api/auth/login` (minimum 8-character password)
+- API requests are authenticated via `Authorization: Bearer <token>` signed JWTs
+- Set `JWT_SECRET` in production; if unset, the backend falls back to a development-only secret (`dev-fallback-jwt-secret-change-in-production`)
+- JWT tokens expire after 24 hours by default (configurable via `JWT_EXPIRES_IN`)
 
 ## Environment Configuration
 

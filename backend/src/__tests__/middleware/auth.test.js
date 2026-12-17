@@ -1,4 +1,5 @@
-const { authenticateUser } = require('../../middleware/auth');
+const jwt = require('jsonwebtoken');
+const { authenticateUser, getJwtSecret, signToken } = require('../../middleware/auth');
 const { getDatabase } = require('../../database/init');
 
 jest.mock('../../database/init');
@@ -15,12 +16,12 @@ describe('Authentication Middleware', () => {
       json: jest.fn()
     };
     next = jest.fn();
-    
+
     mockDb = {
       get: jest.fn(),
       run: jest.fn()
     };
-    
+
     getDatabase.mockReturnValue(mockDb);
   });
 
@@ -28,19 +29,97 @@ describe('Authentication Middleware', () => {
     jest.clearAllMocks();
   });
 
-  describe('Email Header Validation', () => {
-    test('should return 401 if x-user-email header is missing', () => {
+  describe('Authorization Header Validation', () => {
+    test('should return 401 if Authorization header is missing', () => {
       authenticateUser(req, res, next);
 
       expect(res.status).toHaveBeenCalledWith(401);
       expect(res.json).toHaveBeenCalledWith({
-        error: 'User email required in x-user-email header'
+        error: 'Authorization token required'
       });
       expect(next).not.toHaveBeenCalled();
     });
 
-    test('should return 400 if email format is invalid', () => {
-      req.headers['x-user-email'] = 'invalid-email';
+    test('should return 401 if Authorization header does not start with Bearer', () => {
+      req.headers.authorization = 'Basic dXNlcjpwYXNz';
+
+      authenticateUser(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'Authorization token required'
+      });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    test('should return 401 if Bearer token is empty', () => {
+      req.headers.authorization = 'Bearer   ';
+
+      authenticateUser(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'Authorization token required'
+      });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    test('should return 401 if JWT is invalid', () => {
+      req.headers.authorization = 'Bearer not-a-valid-jwt';
+
+      authenticateUser(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'Invalid or expired token'
+      });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    test('should return 401 if JWT is expired', () => {
+      const expiredToken = jwt.sign({ email: 'test@example.com' }, getJwtSecret(), { expiresIn: -10 });
+      req.headers.authorization = `Bearer ${expiredToken}`;
+
+      authenticateUser(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'Invalid or expired token'
+      });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    test('should return 401 if JWT is signed with wrong secret', () => {
+      const badToken = jwt.sign({ email: 'test@example.com' }, 'wrong-secret');
+      req.headers.authorization = `Bearer ${badToken}`;
+
+      authenticateUser(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'Invalid or expired token'
+      });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    test('should return 401 if token payload is missing email', () => {
+      const tokenWithoutEmail = jwt.sign({ sub: '123' }, getJwtSecret());
+      req.headers.authorization = `Bearer ${tokenWithoutEmail}`;
+
+      authenticateUser(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'Invalid token payload'
+      });
+      expect(next).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Email Format Validation', () => {
+    test('should return 400 if email format in token is invalid', () => {
+      const token = signToken('invalid-email');
+      req.headers.authorization = `Bearer ${token}`;
 
       authenticateUser(req, res, next);
 
@@ -51,23 +130,40 @@ describe('Authentication Middleware', () => {
       expect(next).not.toHaveBeenCalled();
     });
 
-    test('should accept valid email format', () => {
-      req.headers['x-user-email'] = 'test@example.com';
-      
+    test('should reject email without @', () => {
+      req.headers.authorization = `Bearer ${signToken('notanemail')}`;
+      authenticateUser(req, res, next);
+      expect(res.status).toHaveBeenCalledWith(400);
+    });
+
+    test('should reject email without domain', () => {
+      req.headers.authorization = `Bearer ${signToken('test@')}`;
+      authenticateUser(req, res, next);
+      expect(res.status).toHaveBeenCalledWith(400);
+    });
+
+    test('should reject email without TLD', () => {
+      req.headers.authorization = `Bearer ${signToken('test@domain')}`;
+      authenticateUser(req, res, next);
+      expect(res.status).toHaveBeenCalledWith(400);
+    });
+
+    test('should accept email with subdomain', () => {
+      req.headers.authorization = `Bearer ${signToken('test@mail.example.com')}`;
+
       mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, { email: 'test@example.com' });
+        callback(null, { email: 'test@mail.example.com' });
       });
 
       authenticateUser(req, res, next);
-
       expect(mockDb.get).toHaveBeenCalled();
     });
   });
 
-  describe('Existing User Authentication', () => {
+  describe('User Verification', () => {
     test('should authenticate existing user and call next()', (done) => {
-      req.headers['x-user-email'] = 'existing@example.com';
-      
+      req.headers.authorization = `Bearer ${signToken('existing@example.com')}`;
+
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(null, { email: 'existing@example.com' });
       });
@@ -82,9 +178,29 @@ describe('Authentication Middleware', () => {
       });
     });
 
+    test('should return 401 and NOT auto-create user if user does not exist', (done) => {
+      req.headers.authorization = `Bearer ${signToken('missing@example.com')}`;
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, null);
+      });
+
+      authenticateUser(req, res, next);
+
+      setImmediate(() => {
+        expect(mockDb.run).not.toHaveBeenCalled();
+        expect(res.status).toHaveBeenCalledWith(401);
+        expect(res.json).toHaveBeenCalledWith({
+          error: 'User not found'
+        });
+        expect(next).not.toHaveBeenCalled();
+        done();
+      });
+    });
+
     test('should handle database error when checking user', (done) => {
-      req.headers['x-user-email'] = 'test@example.com';
-      
+      req.headers.authorization = `Bearer ${signToken('test@example.com')}`;
+
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
@@ -99,87 +215,6 @@ describe('Authentication Middleware', () => {
         expect(next).not.toHaveBeenCalled();
         done();
       });
-    });
-  });
-
-  describe('New User Creation', () => {
-    test('should create new user if not exists and call next()', (done) => {
-      req.headers['x-user-email'] = 'newuser@example.com';
-      
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, null); // User doesn't exist
-      });
-      
-      mockDb.run.mockImplementation((query, params, callback) => {
-        callback(null);
-      });
-
-      authenticateUser(req, res, next);
-
-      setImmediate(() => {
-        expect(mockDb.run).toHaveBeenCalledWith(
-          'INSERT INTO users (email) VALUES (?)',
-          ['newuser@example.com'],
-          expect.any(Function)
-        );
-        expect(req.userEmail).toBe('newuser@example.com');
-        expect(next).toHaveBeenCalled();
-        done();
-      });
-    });
-
-    test('should handle error when creating new user', (done) => {
-      req.headers['x-user-email'] = 'newuser@example.com';
-      
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, null);
-      });
-      
-      mockDb.run.mockImplementation((query, params, callback) => {
-        callback(new Error('Insert failed'));
-      });
-
-      authenticateUser(req, res, next);
-
-      setImmediate(() => {
-        expect(res.status).toHaveBeenCalledWith(500);
-        expect(res.json).toHaveBeenCalledWith({
-          error: 'Failed to create user'
-        });
-        expect(next).not.toHaveBeenCalled();
-        done();
-      });
-    });
-  });
-
-  describe('Email Format Edge Cases', () => {
-    test('should reject email without @', () => {
-      req.headers['x-user-email'] = 'notanemail';
-      authenticateUser(req, res, next);
-      expect(res.status).toHaveBeenCalledWith(400);
-    });
-
-    test('should reject email without domain', () => {
-      req.headers['x-user-email'] = 'test@';
-      authenticateUser(req, res, next);
-      expect(res.status).toHaveBeenCalledWith(400);
-    });
-
-    test('should reject email without TLD', () => {
-      req.headers['x-user-email'] = 'test@domain';
-      authenticateUser(req, res, next);
-      expect(res.status).toHaveBeenCalledWith(400);
-    });
-
-    test('should accept email with subdomain', () => {
-      req.headers['x-user-email'] = 'test@mail.example.com';
-      
-      mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, { email: 'test@mail.example.com' });
-      });
-
-      authenticateUser(req, res, next);
-      expect(mockDb.get).toHaveBeenCalled();
     });
   });
 });

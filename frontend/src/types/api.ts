@@ -65,12 +65,21 @@ export interface UpdateWorkEntryRequest {
 
 export interface LoginRequest {
   email: string;
+  password: string;
 }
 
-export interface LoginResponse {
+export interface RegisterRequest {
+  email: string;
+  password: string;
+}
+
+export interface AuthResponse {
   message: string;
+  token: string;
   user: User;
 }
+
+export type LoginResponse = AuthResponse;
 
 export interface ApiResponse<T> {
   data?: T;

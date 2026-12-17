@@ -3,7 +3,9 @@ const {
   workEntrySchema,
   updateWorkEntrySchema,
   updateClientSchema,
-  emailSchema
+  emailSchema,
+  registerSchema,
+  loginSchema
 } = require('../../validation/schemas');
 
 describe('Validation Schemas', () => {
@@ -323,6 +325,32 @@ describe('Validation Schemas', () => {
 
       const { error } = emailSchema.validate(data);
       expect(error).toBeUndefined();
+    });
+  });
+
+  describe('registerSchema and loginSchema', () => {
+    test('should validate valid email and password', () => {
+      const data = { email: 'user@example.com', password: 'password123' };
+      expect(registerSchema.validate(data).error).toBeUndefined();
+      expect(loginSchema.validate(data).error).toBeUndefined();
+    });
+
+    test('should reject password shorter than 8 characters', () => {
+      const data = { email: 'user@example.com', password: '1234567' };
+      expect(registerSchema.validate(data).error).toBeDefined();
+      expect(loginSchema.validate(data).error).toBeDefined();
+    });
+
+    test('should reject missing password', () => {
+      const data = { email: 'user@example.com' };
+      expect(registerSchema.validate(data).error).toBeDefined();
+      expect(loginSchema.validate(data).error).toBeDefined();
+    });
+
+    test('should reject invalid email', () => {
+      const data = { email: 'invalid-email', password: 'password123' };
+      expect(registerSchema.validate(data).error).toBeDefined();
+      expect(loginSchema.validate(data).error).toBeDefined();
     });
   });
 });
