@@ -1,4 +1,13 @@
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
+import type {
+  CreateClientRequest,
+  UpdateClientRequest,
+  CreateInvoiceRequest,
+  Invoice,
+  InvoiceFilters,
+  InvoiceStatus,
+  UnbilledPreview,
+} from '../types/api';
 
 // Use empty string to make requests relative to the current origin
 // Vite proxy will forward /api requests to the backend
@@ -66,13 +75,20 @@ class ApiClient {
     return response.data;
   }
 
-  async createClient(clientData: { name: string; description?: string; department?: string; email?: string }) {
+  async createClient(clientData: CreateClientRequest) {
     const response = await this.client.post('/api/clients', clientData);
     return response.data;
   }
 
-  async updateClient(id: number, clientData: { name?: string; description?: string; department?: string; email?: string }) {
+  async updateClient(id: number, clientData: UpdateClientRequest) {
     const response = await this.client.put(`/api/clients/${id}`, clientData);
+    return response.data;
+  }
+
+  async getClientUnbilledEntries(clientId: number, start: string, end: string): Promise<UnbilledPreview> {
+    const response = await this.client.get<UnbilledPreview>(`/api/clients/${clientId}/unbilled`, {
+      params: { start, end },
+    });
     return response.data;
   }
 
@@ -128,6 +144,49 @@ class ApiClient {
 
   async exportClientReportPdf(clientId: number) {
     const response = await this.client.get(`/api/reports/export/pdf/${clientId}`, {
+      responseType: 'blob',
+    });
+    return response.data;
+  }
+
+  // Invoice endpoints
+  async getInvoices(filters?: InvoiceFilters): Promise<{ invoices: Invoice[] }> {
+    const params: Record<string, string | number> = {};
+    if (filters?.clientId) params.clientId = filters.clientId;
+    if (filters?.status) params.status = filters.status;
+    if (filters?.startDate) params.startDate = filters.startDate;
+    if (filters?.endDate) params.endDate = filters.endDate;
+    const response = await this.client.get<{ invoices: Invoice[] }>('/api/invoices', { params });
+    return response.data;
+  }
+
+  async getInvoice(id: number): Promise<{ invoice: Invoice }> {
+    const response = await this.client.get<{ invoice: Invoice }>(`/api/invoices/${id}`);
+    return response.data;
+  }
+
+  async createInvoice(data: CreateInvoiceRequest): Promise<{ message: string; invoice: Invoice }> {
+    const response = await this.client.post<{ message: string; invoice: Invoice }>('/api/invoices', data);
+    return response.data;
+  }
+
+  async updateInvoiceStatus(
+    id: number,
+    status: Exclude<InvoiceStatus, 'draft'>
+  ): Promise<{ message: string; invoice: Invoice }> {
+    const response = await this.client.patch<{ message: string; invoice: Invoice }>(`/api/invoices/${id}`, {
+      status,
+    });
+    return response.data;
+  }
+
+  async deleteInvoice(id: number): Promise<{ message: string }> {
+    const response = await this.client.delete<{ message: string }>(`/api/invoices/${id}`);
+    return response.data;
+  }
+
+  async downloadInvoicePdf(id: number): Promise<Blob> {
+    const response = await this.client.get<Blob>(`/api/invoices/${id}/pdf`, {
       responseType: 'blob',
     });
     return response.data;

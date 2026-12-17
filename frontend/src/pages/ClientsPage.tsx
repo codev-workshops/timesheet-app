@@ -28,12 +28,23 @@ import {
 } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import apiClient from '../api/client';
-import { type Client } from '../types/api';
+import type { Client, CreateClientRequest, UpdateClientRequest } from '../types/api';
+
+const EMPTY_FORM = {
+  name: '',
+  description: '',
+  department: '',
+  email: '',
+  hourlyRate: '',
+  currency: 'USD',
+  billingAddress: '',
+  taxId: '',
+};
 
 const ClientsPage: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
-  const [formData, setFormData] = useState({ name: '', description: '', department: '', email: '' });
+  const [formData, setFormData] = useState(EMPTY_FORM);
   const [error, setError] = useState('');
 
   const queryClient = useQueryClient();
@@ -44,7 +55,7 @@ const ClientsPage: React.FC = () => {
   });
 
   const createMutation = useMutation({
-    mutationFn: (clientData: { name: string; description?: string; department?: string; email?: string }) =>
+    mutationFn: (clientData: CreateClientRequest) =>
       apiClient.createClient(clientData),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clients'] });
@@ -57,7 +68,7 @@ const ClientsPage: React.FC = () => {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: { name?: string; description?: string; department?: string; email?: string } }) =>
+    mutationFn: ({ id, data }: { id: number; data: UpdateClientRequest }) =>
       apiClient.updateClient(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clients'] });
@@ -96,15 +107,19 @@ const ClientsPage: React.FC = () => {
   const handleOpen = (client?: Client) => {
     if (client) {
       setEditingClient(client);
-      setFormData({ 
-        name: client.name, 
+      setFormData({
+        name: client.name,
         description: client.description || '',
         department: client.department || '',
-        email: client.email || ''
+        email: client.email || '',
+        hourlyRate: client.hourly_rate != null ? String(client.hourly_rate) : '',
+        currency: client.currency || 'USD',
+        billingAddress: client.billing_address || '',
+        taxId: client.tax_id || '',
       });
     } else {
       setEditingClient(null);
-      setFormData({ name: '', description: '', department: '', email: '' });
+      setFormData(EMPTY_FORM);
     }
     setError('');
     setOpen(true);
@@ -113,7 +128,7 @@ const ClientsPage: React.FC = () => {
   const handleClose = () => {
     setOpen(false);
     setEditingClient(null);
-    setFormData({ name: '', description: '', department: '', email: '' });
+    setFormData(EMPTY_FORM);
     setError('');
   };
 
@@ -126,23 +141,40 @@ const ClientsPage: React.FC = () => {
       return;
     }
 
+    let parsedHourlyRate: number | null = null;
+    if (formData.hourlyRate.trim() !== '') {
+      const parsed = parseFloat(formData.hourlyRate);
+      if (Number.isNaN(parsed) || parsed < 0) {
+        setError('Hourly rate must be a non-negative number');
+        return;
+      }
+      parsedHourlyRate = parsed;
+    }
+
+    const normalizedCurrency = (formData.currency.trim() || 'USD').toUpperCase();
+    if (!/^[A-Z]{3}$/.test(normalizedCurrency)) {
+      setError('Currency must be a 3-letter code (e.g. USD)');
+      return;
+    }
+
+    const payload: CreateClientRequest = {
+      name: formData.name,
+      description: formData.description || undefined,
+      department: formData.department || undefined,
+      email: formData.email || undefined,
+      hourlyRate: parsedHourlyRate,
+      currency: normalizedCurrency,
+      billingAddress: formData.billingAddress || undefined,
+      taxId: formData.taxId || undefined,
+    };
+
     if (editingClient) {
       updateMutation.mutate({
         id: editingClient.id,
-        data: {
-          name: formData.name,
-          description: formData.description || undefined,
-          department: formData.department || undefined,
-          email: formData.email || undefined,
-        },
+        data: payload,
       });
     } else {
-      createMutation.mutate({
-        name: formData.name,
-        description: formData.description || undefined,
-        department: formData.department || undefined,
-        email: formData.email || undefined,
-      });
+      createMutation.mutate(payload);
     }
   };
 
@@ -202,6 +234,7 @@ const ClientsPage: React.FC = () => {
                 <TableCell>Name</TableCell>
                 <TableCell>Department</TableCell>
                 <TableCell>Email</TableCell>
+                <TableCell>Hourly Rate</TableCell>
                 <TableCell>Description</TableCell>
                 <TableCell>Created</TableCell>
                 <TableCell align="right">Actions</TableCell>
@@ -232,6 +265,18 @@ const ClientsPage: React.FC = () => {
                         </Typography>
                       ) : (
                         <Chip label="-" size="small" variant="outlined" />
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {client.hourly_rate != null ? (
+                        <Chip
+                          label={`${client.currency || 'USD'} ${Number(client.hourly_rate).toFixed(2)}/hr`}
+                          size="small"
+                          color="primary"
+                          variant="outlined"
+                        />
+                      ) : (
+                        <Chip label="Not set" size="small" variant="outlined" />
                       )}
                     </TableCell>
                     <TableCell>
@@ -268,7 +313,7 @@ const ClientsPage: React.FC = () => {
                 ))
               ) : (
                 <TableRow>
-                  <TableCell colSpan={6} align="center">
+                  <TableCell colSpan={7} align="center">
                     <Typography color="text.secondary" sx={{ py: 3 }}>
                       No clients found. Create your first client to get started.
                     </Typography>
@@ -311,6 +356,46 @@ const ClientsPage: React.FC = () => {
               type="email"
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+              disabled={createMutation.isPending || updateMutation.isPending}
+            />
+            <Box display="flex" gap={2}>
+              <TextField
+                margin="dense"
+                label="Hourly Rate"
+                type="number"
+                fullWidth
+                slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
+                value={formData.hourlyRate}
+                onChange={(e) => setFormData({ ...formData, hourlyRate: e.target.value })}
+                disabled={createMutation.isPending || updateMutation.isPending}
+              />
+              <TextField
+                margin="dense"
+                label="Currency"
+                sx={{ width: 140 }}
+                slotProps={{ htmlInput: { maxLength: 3 } }}
+                value={formData.currency}
+                onChange={(e) => setFormData({ ...formData, currency: e.target.value.toUpperCase() })}
+                helperText="3-letter code"
+                disabled={createMutation.isPending || updateMutation.isPending}
+              />
+            </Box>
+            <TextField
+              margin="dense"
+              label="Billing Address"
+              fullWidth
+              multiline
+              rows={2}
+              value={formData.billingAddress}
+              onChange={(e) => setFormData({ ...formData, billingAddress: e.target.value })}
+              disabled={createMutation.isPending || updateMutation.isPending}
+            />
+            <TextField
+              margin="dense"
+              label="Tax ID"
+              fullWidth
+              value={formData.taxId}
+              onChange={(e) => setFormData({ ...formData, taxId: e.target.value })}
               disabled={createMutation.isPending || updateMutation.isPending}
             />
             <TextField
