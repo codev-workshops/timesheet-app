@@ -145,7 +145,11 @@ function parseWhereConditions(whereClause, params, startIndex = 0) {
   const conditions = [];
   if (!whereClause) return conditions;
 
-  const outerWhere = stripParenthesizedSubqueries(whereClause);
+  const normalizedWhere = whereClause.replace(
+    /\(\s*CASE\b[^)]*(?:\([^)]*\)[^)]*)*\b(?:(\w+)\.)?date\b[^)]*(?:\([^)]*\)[^)]*)*END\s*\)/gi,
+    (_, alias) => (alias ? `${alias}.date` : 'date')
+  );
+  const outerWhere = stripParenthesizedSubqueries(normalizedWhere);
   const paramCursor = { index: startIndex };
 
   // Match BETWEEN and comparison operators left-to-right
@@ -712,7 +716,8 @@ function createMockDatabase() {
         description: data.description ?? null,
         department: data.department ?? null,
         email: data.email ?? 'billing@acme.example.com',
-        address: data.address ?? '123 Main St, San Francisco, CA 94105',
+        billing_address: data.billing_address ?? data.address ?? '123 Main St, San Francisco, CA 94105',
+        tax_id: data.tax_id ?? null,
         hourly_rate: data.hourly_rate !== undefined ? data.hourly_rate : 100,
         currency: data.currency || 'USD',
         user_email: data.user_email || 'user-a@example.com',
@@ -751,11 +756,9 @@ function createMockDatabase() {
         invoice_prefix: data.invoice_prefix || 'INV',
         next_invoice_number:
           data.next_invoice_number !== undefined ? data.next_invoice_number : 1,
-        default_tax_rate: data.default_tax_rate ?? 0,
-        default_currency: data.default_currency || 'USD',
-        company_name: data.company_name ?? 'Freelance Studio LLC',
-        company_address: data.company_address ?? '456 Market St, San Francisco, CA 94105',
-        company_email: data.company_email ?? data.user_email,
+        default_payment_terms_days: data.default_payment_terms_days ?? 30,
+        business_name: data.business_name ?? data.company_name ?? 'Freelance Studio LLC',
+        business_address: data.business_address ?? data.company_address ?? '456 Market St, San Francisco, CA 94105',
         created_at: now,
         updated_at: now
       };
