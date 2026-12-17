@@ -52,7 +52,14 @@ describe('Work Entry Routes', () => {
       const response = await request(app).get('/api/work-entries');
 
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({ workEntries: mockEntries });
+      expect(response.body).toEqual({
+        workEntries: mockEntries.map(e => ({
+          ...e,
+          is_billed: false,
+          invoice_id: null,
+          invoice_number: null
+        }))
+      });
     });
 
     test('should filter by client ID when provided', async () => {
@@ -100,7 +107,14 @@ describe('Work Entry Routes', () => {
       const response = await request(app).get('/api/work-entries/1');
 
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({ workEntry: mockEntry });
+      expect(response.body).toEqual({
+        workEntry: {
+          ...mockEntry,
+          is_billed: false,
+          invoice_id: null,
+          invoice_number: null
+        }
+      });
     });
 
     test('should return 404 if work entry not found', async () => {
@@ -226,7 +240,9 @@ describe('Work Entry Routes', () => {
   describe('PUT /api/work-entries/:id', () => {
     test('should update work entry hours', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
-        if (query.includes('work_entries we')) {
+        if (query.includes('invoice_line_items')) {
+          callback(null, null);
+        } else if (query.includes('work_entries we')) {
           callback(null, { id: 1, hours: 8, client_name: 'Client A' });
         } else {
           callback(null, { id: 1 });
@@ -247,7 +263,11 @@ describe('Work Entry Routes', () => {
 
     test('should update work entry client', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, { id: 1 });
+        if (query.includes('invoice_line_items')) {
+          callback(null, null);
+        } else {
+          callback(null, { id: 1 });
+        }
       });
 
       mockDb.run.mockImplementation((query, params, callback) => {
@@ -259,6 +279,23 @@ describe('Work Entry Routes', () => {
         .send({ clientId: 2 });
 
       expect(response.status).toBe(200);
+    });
+
+    test('should return 409 when updating a billed work entry', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => {
+        if (query.includes('invoice_line_items')) {
+          callback(null, { id: 10 });
+        } else {
+          callback(null, { id: 1 });
+        }
+      });
+
+      const response = await request(app)
+        .put('/api/work-entries/1')
+        .send({ hours: 8 });
+
+      expect(response.status).toBe(409);
+      expect(response.body).toEqual({ error: 'Cannot modify or delete a billed work entry' });
     });
 
     test('should return 404 if work entry not found', async () => {
@@ -312,7 +349,11 @@ describe('Work Entry Routes', () => {
   describe('DELETE /api/work-entries/:id', () => {
     test('should delete existing work entry', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, { id: 1 });
+        if (query.includes('invoice_line_items')) {
+          callback(null, null);
+        } else {
+          callback(null, { id: 1 });
+        }
       });
 
       mockDb.run.mockImplementation((query, params, callback) => {
@@ -323,6 +364,21 @@ describe('Work Entry Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ message: 'Work entry deleted successfully' });
+    });
+
+    test('should return 409 when deleting a billed work entry', async () => {
+      mockDb.get.mockImplementation((query, params, callback) => {
+        if (query.includes('invoice_line_items')) {
+          callback(null, { id: 10 });
+        } else {
+          callback(null, { id: 1 });
+        }
+      });
+
+      const response = await request(app).delete('/api/work-entries/1');
+
+      expect(response.status).toBe(409);
+      expect(response.body).toEqual({ error: 'Cannot modify or delete a billed work entry' });
     });
 
     test('should return 404 if work entry not found', async () => {
@@ -345,7 +401,11 @@ describe('Work Entry Routes', () => {
 
     test('should handle database delete error', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, { id: 1 });
+        if (query.includes('invoice_line_items')) {
+          callback(null, null);
+        } else {
+          callback(null, { id: 1 });
+        }
       });
 
       mockDb.run.mockImplementation((query, params, callback) => {
@@ -445,10 +505,10 @@ describe('Work Entry Routes', () => {
     });
 
     test('should handle database error when verifying new client in update', async () => {
-      let callCount = 0;
       mockDb.get.mockImplementation((query, params, callback) => {
-        callCount++;
-        if (callCount === 1) {
+        if (query.includes('invoice_line_items')) {
+          callback(null, null);
+        } else if (query.includes('work_entries')) {
           callback(null, { id: 1 });
         } else {
           callback(new Error('Database error'), null);
@@ -465,7 +525,11 @@ describe('Work Entry Routes', () => {
 
     test('should handle database error during update', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
-        callback(null, { id: 1 });
+        if (query.includes('invoice_line_items')) {
+          callback(null, null);
+        } else {
+          callback(null, { id: 1 });
+        }
       });
 
       mockDb.run.mockImplementation((query, params, callback) => {
@@ -481,13 +545,13 @@ describe('Work Entry Routes', () => {
     });
 
     test('should handle error retrieving work entry after update', async () => {
-      let getCallCount = 0;
       mockDb.get.mockImplementation((query, params, callback) => {
-        getCallCount++;
-        if (getCallCount === 1) {
-          callback(null, { id: 1 });
-        } else {
+        if (query.includes('invoice_line_items')) {
+          callback(null, null);
+        } else if (query.includes('work_entries we')) {
           callback(new Error('Retrieval failed'), null);
+        } else {
+          callback(null, { id: 1 });
         }
       });
 
@@ -505,7 +569,9 @@ describe('Work Entry Routes', () => {
 
     test('should update work entry date', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
-        if (query.includes('work_entries we')) {
+        if (query.includes('invoice_line_items')) {
+          callback(null, null);
+        } else if (query.includes('work_entries we')) {
           callback(null, { id: 1, date: '2024-02-01', client_name: 'Client A' });
         } else {
           callback(null, { id: 1 });
@@ -526,7 +592,9 @@ describe('Work Entry Routes', () => {
 
     test('should update work entry description', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
-        if (query.includes('work_entries we')) {
+        if (query.includes('invoice_line_items')) {
+          callback(null, null);
+        } else if (query.includes('work_entries we')) {
           callback(null, { id: 1, description: 'New description', client_name: 'Client A' });
         } else {
           callback(null, { id: 1 });
@@ -546,7 +614,9 @@ describe('Work Entry Routes', () => {
 
     test('should update description to null when empty string provided', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
-        if (query.includes('work_entries we')) {
+        if (query.includes('invoice_line_items')) {
+          callback(null, null);
+        } else if (query.includes('work_entries we')) {
           callback(null, { id: 1, description: null, client_name: 'Client A' });
         } else {
           callback(null, { id: 1 });
@@ -566,7 +636,9 @@ describe('Work Entry Routes', () => {
 
     test('should update multiple fields at once', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
-        if (query.includes('work_entries we')) {
+        if (query.includes('invoice_line_items')) {
+          callback(null, null);
+        } else if (query.includes('work_entries we')) {
           callback(null, { id: 1, hours: 10, description: 'Updated', date: '2024-03-01', client_name: 'Client A' });
         } else {
           callback(null, { id: 1 });
