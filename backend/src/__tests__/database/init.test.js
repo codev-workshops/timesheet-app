@@ -191,5 +191,53 @@ describe('Database Initialization', () => {
       expect(workEntriesQuery[0]).toContain('FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE');
       expect(workEntriesQuery[0]).toContain('FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE');
     });
+
+    test('invoices table scopes invoice_number uniqueness per user', async () => {
+      const db = getDatabase();
+      await initializeDatabase();
+
+      const invoicesQuery = db.run.mock.calls.find(call =>
+        call[0].includes('CREATE TABLE IF NOT EXISTS invoices')
+      );
+
+      expect(invoicesQuery).toBeDefined();
+      expect(invoicesQuery[0]).toContain('UNIQUE (user_email, invoice_number)');
+      expect(invoicesQuery[0]).not.toContain('invoice_number TEXT UNIQUE');
+    });
+
+    test('migrates existing clients table missing billing columns', async () => {
+      const db = getDatabase();
+      db.all = jest.fn((query, callback) => {
+        if (query === 'PRAGMA table_info(clients)') {
+          callback(null, [
+            { name: 'id' },
+            { name: 'name' },
+            { name: 'description' },
+            { name: 'user_email' },
+            { name: 'created_at' },
+            { name: 'updated_at' }
+          ]);
+        } else {
+          callback(null, []);
+        }
+      });
+
+      await initializeDatabase();
+
+      const alterQueries = db.run.mock.calls
+        .map(call => call[0])
+        .filter(q => q.startsWith('ALTER TABLE clients ADD COLUMN'));
+
+      expect(alterQueries).toEqual(
+        expect.arrayContaining([
+          'ALTER TABLE clients ADD COLUMN hourly_rate DECIMAL(10,2)',
+          "ALTER TABLE clients ADD COLUMN currency TEXT DEFAULT 'USD'",
+          'ALTER TABLE clients ADD COLUMN billing_address TEXT',
+          'ALTER TABLE clients ADD COLUMN tax_id TEXT'
+        ])
+      );
+
+      delete db.all;
+    });
   });
 });

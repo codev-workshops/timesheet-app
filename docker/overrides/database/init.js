@@ -89,7 +89,7 @@ async function initializeDatabase() {
       database.run(`
         CREATE TABLE IF NOT EXISTS invoices (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
-          invoice_number TEXT UNIQUE NOT NULL,
+          invoice_number TEXT NOT NULL,
           client_id INTEGER,
           user_email TEXT NOT NULL,
           status TEXT NOT NULL CHECK(status IN ('draft','sent','paid','void')) DEFAULT 'draft',
@@ -108,6 +108,7 @@ async function initializeDatabase() {
           client_address_snapshot TEXT,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
           updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE (user_email, invoice_number),
           FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE SET NULL,
           FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE
         )
@@ -151,8 +152,52 @@ async function initializeDatabase() {
       database.run(`CREATE INDEX IF NOT EXISTS idx_invoices_status ON invoices (status)`);
       database.run(`CREATE INDEX IF NOT EXISTS idx_invoice_line_items_invoice_id ON invoice_line_items (invoice_id)`);
 
-      console.log('Database tables created successfully');
-      resolve();
+      const clientMigrationColumns = [
+        { name: 'department', definition: 'TEXT' },
+        { name: 'email', definition: 'TEXT' },
+        { name: 'hourly_rate', definition: 'DECIMAL(10,2)' },
+        { name: 'currency', definition: "TEXT DEFAULT 'USD'" },
+        { name: 'billing_address', definition: 'TEXT' },
+        { name: 'tax_id', definition: 'TEXT' }
+      ];
+
+      if (typeof database.all === 'function') {
+        database.all('PRAGMA table_info(clients)', (err, cols) => {
+          if (err) {
+            return reject(err);
+          }
+          const existing = new Set((cols || []).map((c) => c.name));
+          const missing = clientMigrationColumns.filter((col) => !existing.has(col.name));
+          if (missing.length === 0) {
+            console.log('Database tables created successfully');
+            return resolve();
+          }
+          database.serialize(() => {
+            let remaining = missing.length;
+            let failed = false;
+            for (const col of missing) {
+              database.run(
+                `ALTER TABLE clients ADD COLUMN ${col.name} ${col.definition}`,
+                (alterErr) => {
+                  if (failed) return;
+                  if (alterErr) {
+                    failed = true;
+                    return reject(alterErr);
+                  }
+                  remaining -= 1;
+                  if (remaining === 0) {
+                    console.log('Database tables created successfully');
+                    resolve();
+                  }
+                }
+              );
+            }
+          });
+        });
+      } else {
+        console.log('Database tables created successfully');
+        resolve();
+      }
     });
   });
 }

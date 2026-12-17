@@ -334,11 +334,13 @@ const InvoicesPage: React.FC = () => {
     }
   };
 
+  const roundCurrency = (value: number) =>
+    Math.round(Number((value * 100).toPrecision(12))) / 100;
   const parsedTaxRatePreview =
     createForm.taxRate.trim() === '' ? 0 : Math.max(0, parseFloat(createForm.taxRate) || 0);
   const previewSubtotal = unbilledPreview?.subtotal ?? 0;
-  const previewTaxAmount = previewSubtotal * (parsedTaxRatePreview / 100);
-  const previewTotal = previewSubtotal + previewTaxAmount;
+  const previewTaxAmount = roundCurrency(previewSubtotal * (parsedTaxRatePreview / 100));
+  const previewTotal = roundCurrency(previewSubtotal + previewTaxAmount);
   const previewHasRate = unbilledPreview?.client.hourly_rate != null;
   const previewEntryCount = unbilledPreview?.workEntries.length ?? 0;
 

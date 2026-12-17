@@ -1227,4 +1227,144 @@ describe('Invoice Routes & End-to-End Billing Workflows', () => {
       expect(notFound.status).toBe(404);
     });
   });
+
+  describe('14. QA Regression Fixes (half-cent rounding, concurrency, per-user invoice numbers)', () => {
+    test('rounds half-cent amounts half-up (0.50 h * 81.35 = 40.68) in preview and invoice', async () => {
+      const client = mockDb.seedClient({
+        name: 'CAD Client',
+        hourly_rate: 81.35,
+        currency: 'CAD',
+        user_email: USER_A
+      });
+      mockDb.seedWorkEntry({
+        client_id: client.id,
+        user_email: USER_A,
+        hours: 0.5,
+        description: 'Half-cent task',
+        date: '2026-03-10'
+      });
+
+      const previewRes = await request(app)
+        .get(`/api/clients/${client.id}/unbilled?start=2026-03-01&end=2026-03-31`)
+        .set('x-user-email', USER_A);
+
+      expect(previewRes.status).toBe(200);
+      expect(Number(previewRes.body.workEntries[0].amount)).toBe(40.68);
+      expect(Number(previewRes.body.subtotal)).toBe(40.68);
+
+      const createRes = await request(app)
+        .post('/api/invoices')
+        .set('x-user-email', USER_A)
+        .send({
+          clientId: client.id,
+          periodStart: '2026-03-01',
+          periodEnd: '2026-03-31'
+        });
+
+      expect(createRes.status).toBe(201);
+      expect(Number(createRes.body.invoice.lineItems[0].amount)).toBe(40.68);
+      expect(Number(createRes.body.invoice.subtotal)).toBe(40.68);
+      expect(Number(createRes.body.invoice.total)).toBe(40.68);
+    });
+
+    test('concurrent duplicate POST /api/invoices returns 201 and 409 without creating a duplicate', async () => {
+      const client = mockDb.seedClient({
+        name: 'Concurrent Client',
+        hourly_rate: 100,
+        user_email: USER_A
+      });
+      mockDb.seedWorkEntry({
+        client_id: client.id,
+        user_email: USER_A,
+        hours: 2,
+        description: 'Concurrent task',
+        date: '2026-03-15'
+      });
+
+      const payload = {
+        clientId: client.id,
+        periodStart: '2026-03-01',
+        periodEnd: '2026-03-31'
+      };
+
+      // Introduce a brief async delay on DB queries so both HTTP requests overlap mid-transaction
+      const origAll = mockDb.all;
+      mockDb.all = (sql, params, cb) => {
+        const callback = typeof params === 'function' ? params : cb;
+        const args = typeof params === 'function' ? [] : params;
+        setTimeout(() => origAll(sql, args, callback), 25);
+      };
+
+      const [res1, res2] = await Promise.all([
+        request(app).post('/api/invoices').set('x-user-email', USER_A).send(payload),
+        request(app).post('/api/invoices').set('x-user-email', USER_A).send(payload)
+      ]);
+
+      mockDb.all = origAll;
+
+      const statuses = [res1.status, res2.status].sort((a, b) => a - b);
+      expect(statuses).toEqual([201, 409]);
+
+      const listRes = await request(app).get('/api/invoices').set('x-user-email', USER_A);
+      expect(listRes.status).toBe(200);
+      expect(listRes.body.invoices).toHaveLength(1);
+
+      const retryRes = await request(app)
+        .post('/api/invoices')
+        .set('x-user-email', USER_A)
+        .send(payload);
+      expect(retryRes.status).toBe(400);
+    });
+
+    test('two different users can each create their first invoice (INV-YYYY-0001)', async () => {
+      const clientA = mockDb.seedClient({
+        name: 'User A Client',
+        hourly_rate: 100,
+        user_email: USER_A
+      });
+      mockDb.seedWorkEntry({
+        client_id: clientA.id,
+        user_email: USER_A,
+        hours: 1,
+        description: 'Task A',
+        date: '2026-04-05'
+      });
+
+      const clientB = mockDb.seedClient({
+        name: 'User B Client',
+        hourly_rate: 120,
+        user_email: USER_B
+      });
+      mockDb.seedWorkEntry({
+        client_id: clientB.id,
+        user_email: USER_B,
+        hours: 1,
+        description: 'Task B',
+        date: '2026-04-05'
+      });
+
+      const resA = await request(app)
+        .post('/api/invoices')
+        .set('x-user-email', USER_A)
+        .send({
+          clientId: clientA.id,
+          periodStart: '2026-04-01',
+          periodEnd: '2026-04-30'
+        });
+
+      const resB = await request(app)
+        .post('/api/invoices')
+        .set('x-user-email', USER_B)
+        .send({
+          clientId: clientB.id,
+          periodStart: '2026-04-01',
+          periodEnd: '2026-04-30'
+        });
+
+      expect(resA.status).toBe(201);
+      expect(resB.status).toBe(201);
+      expect(resA.body.invoice.invoice_number).toMatch(/^INV-\d{4}-0001$/);
+      expect(resB.body.invoice.invoice_number).toBe(resA.body.invoice.invoice_number);
+    });
+  });
 });

@@ -482,10 +482,12 @@ function createMockDatabase() {
       } else if (table === 'invoices') {
         if (
           row.invoice_number &&
-          state.invoices.some((i) => i.invoice_number === row.invoice_number)
+          state.invoices.some(
+            (i) => i.user_email === row.user_email && i.invoice_number === row.invoice_number
+          )
         ) {
           const err = new Error(
-            'SQLITE_CONSTRAINT: UNIQUE constraint failed: invoices.invoice_number'
+            'SQLITE_CONSTRAINT: UNIQUE constraint failed: invoices.user_email, invoices.invoice_number'
           );
           err.code = 'SQLITE_CONSTRAINT';
           err.errno = 19;

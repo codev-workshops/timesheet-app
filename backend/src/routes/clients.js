@@ -101,10 +101,11 @@ router.get('/:id/unbilled', (req, res) => {
             return res.status(500).json({ error: 'Internal server error' });
           }
 
+          const roundCurrency = (v) => Math.round(Number((Number(v) * 100).toPrecision(12))) / 100;
           const rate = client.hourly_rate != null ? Number(client.hourly_rate) : null;
           const workEntries = rows.map((entry) => {
             const hours = Number(entry.hours);
-            const amount = rate ? Math.round(hours * rate * 100) / 100 : 0;
+            const amount = rate ? roundCurrency(hours * rate) : 0;
             return {
               id: entry.id,
               date: typeof entry.date === 'number'
@@ -117,8 +118,8 @@ router.get('/:id/unbilled', (req, res) => {
             };
           });
 
-          const totalHours = Math.round(workEntries.reduce((sum, e) => sum + e.hours, 0) * 100) / 100;
-          const subtotal = Math.round(workEntries.reduce((sum, e) => sum + e.amount, 0) * 100) / 100;
+          const totalHours = roundCurrency(workEntries.reduce((sum, e) => sum + e.hours, 0));
+          const subtotal = roundCurrency(workEntries.reduce((sum, e) => sum + e.amount, 0));
 
           res.json({
             client: {
