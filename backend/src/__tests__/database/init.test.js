@@ -8,6 +8,11 @@ jest.mock('sqlite3', () => {
     run: jest.fn((query, callback) => {
       if (typeof callback === 'function') callback(null);
     }),
+    all: jest.fn((query, callback) => {
+      if (typeof callback === 'function') {
+        callback(null, [{ name: 'email' }, { name: 'password_hash' }, { name: 'created_at' }]);
+      }
+    }),
     close: jest.fn((callback) => callback(null))
   };
 
@@ -155,7 +160,22 @@ describe('Database Initialization', () => {
 
       expect(userTableQuery).toBeDefined();
       expect(userTableQuery[0]).toContain('email TEXT PRIMARY KEY');
+      expect(userTableQuery[0]).toContain('password_hash TEXT');
       expect(userTableQuery[0]).toContain('created_at DATETIME DEFAULT CURRENT_TIMESTAMP');
+    });
+
+    test('should migrate existing users table missing password_hash column', async () => {
+      const db = getDatabase();
+      db.all.mockImplementationOnce((query, callback) => {
+        callback(null, [{ name: 'email' }, { name: 'created_at' }]);
+      });
+
+      await initializeDatabase();
+
+      const alterCall = db.run.mock.calls.find(call =>
+        call[0].includes('ALTER TABLE users ADD COLUMN password_hash TEXT')
+      );
+      expect(alterCall).toBeDefined();
     });
 
     test('clients table should have foreign key to users', async () => {
