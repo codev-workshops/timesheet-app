@@ -1,0 +1,1269 @@
+openapi: 3.0.3
+info:
+  title: Time Tracking Backend API
+  version: 1.0.0
+  description: |
+    Multi-tenant Express + SQLite backend API for employee time tracking, client management,
+    work entry logging, and client hour reporting (JSON, CSV, PDF).
+
+    ### Authentication
+    All endpoints except `GET /health` and `POST /api/auth/login` require an email address in the
+    `x-user-email` request header (`backend/src/middleware/auth.js`).
+    - Missing `x-user-email` header returns `401`.
+    - Malformed email format returns `400`.
+    - Valid unknown emails are automatically registered in the `users` table.
+
+servers:
+  - url: http://localhost:3001
+    description: Local development server
+
+security:
+  - EmailHeaderAuth: []
+
+tags:
+  - name: Health
+    description: Service health check
+  - name: Auth
+    description: Email-based user authentication
+  - name: Clients
+    description: Client CRUD operations scoped to the authenticated user
+  - name: Work Entries
+    description: Hourly work entry tracking scoped to the authenticated user
+  - name: Reports
+    description: Client time reports and CSV/PDF exports
+
+paths:
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Health check
+      description: Returns server health status and current ISO timestamp. Does not require authentication.
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: Server is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: OK
+                timestamp: '2026-12-18T12:00:00.000Z'
+
+  /api/auth/login:
+    post:
+      tags:
+        - Auth
+      summary: Login or register user by email
+      description: |
+        Authenticates an existing user (`200`) or creates a new user record (`201`) if the email
+        does not exist yet. Does not require the `x-user-email` header.
+      operationId: loginUser
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginInput'
+            example:
+              email: alice@company.com
+      responses:
+        '200':
+          description: Existing user logged in successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                message: Login successful
+                user:
+                  email: alice@company.com
+                  createdAt: '2026-12-18 10:00:00'
+        '201':
+          description: New user created and logged in successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                message: User created and logged in successfully
+                user:
+                  email: newuser@company.com
+                  createdAt: '2026-12-18T12:00:00.000Z'
+        '400':
+          description: Joi validation error (missing or invalid email)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Validation error
+                details:
+                  - '"email" must be a valid email'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/auth/me:
+    get:
+      tags:
+        - Auth
+      summary: Get current authenticated user
+      description: Returns profile information for the user identified by the `x-user-email` header.
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: Current user information
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - user
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+              example:
+                user:
+                  email: alice@company.com
+                  createdAt: '2026-12-18 10:00:00'
+        '400':
+          $ref: '#/components/responses/InvalidEmailHeaderError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: User not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/clients:
+    get:
+      tags:
+        - Clients
+      summary: List all clients
+      description: Returns all clients belonging to the authenticated user, ordered alphabetically by name.
+      operationId: listClients
+      responses:
+        '200':
+          description: List of clients
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - clients
+                properties:
+                  clients:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Client'
+              example:
+                clients:
+                  - id: 1
+                    name: Acme Corp
+                    description: Enterprise platform retainer
+                    department: Engineering
+                    email: billing@acme.com
+                    created_at: '2026-12-18 10:15:00'
+                    updated_at: '2026-12-18 10:15:00'
+        '400':
+          $ref: '#/components/responses/InvalidEmailHeaderError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    post:
+      tags:
+        - Clients
+      summary: Create a new client
+      description: Creates a new client scoped to the authenticated user.
+      operationId: createClient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientInput'
+            example:
+              name: Acme Corp
+              description: Enterprise platform retainer
+              department: Engineering
+              email: billing@acme.com
+      responses:
+        '201':
+          description: Client created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientMutationResponse'
+              example:
+                message: Client created successfully
+                client:
+                  id: 1
+                  name: Acme Corp
+                  description: Enterprise platform retainer
+                  department: Engineering
+                  email: billing@acme.com
+                  created_at: '2026-12-18 10:15:00'
+                  updated_at: '2026-12-18 10:15:00'
+        '400':
+          description: Validation error or malformed `x-user-email` header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Validation error
+                details:
+                  - '"name" is required'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      tags:
+        - Clients
+      summary: Delete all clients for the authenticated user
+      description: |
+        Bulk-deletes all clients owned by the authenticated user and returns the count of deleted rows.
+        Note: In the current implementation, this executes `DELETE FROM clients WHERE user_email = ?`
+        directly and returns `200` (it does not return `409`).
+      operationId: deleteAllClients
+      responses:
+        '200':
+          description: All clients deleted successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - deletedCount
+                properties:
+                  message:
+                    type: string
+                  deletedCount:
+                    type: integer
+                    minimum: 0
+              example:
+                message: All clients deleted successfully
+                deletedCount: 2
+        '400':
+          $ref: '#/components/responses/InvalidEmailHeaderError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          description: Database error while deleting clients
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Failed to delete clients
+
+  /api/clients/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Client ID
+        schema:
+          type: integer
+          minimum: 1
+        example: 1
+
+    get:
+      tags:
+        - Clients
+      summary: Get a specific client
+      description: Returns a single client by ID if it belongs to the authenticated user.
+      operationId: getClientById
+      responses:
+        '200':
+          description: Client details
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - client
+                properties:
+                  client:
+                    $ref: '#/components/schemas/Client'
+              example:
+                client:
+                  id: 1
+                  name: Acme Corp
+                  description: Enterprise platform retainer
+                  department: Engineering
+                  email: billing@acme.com
+                  created_at: '2026-12-18 10:15:00'
+                  updated_at: '2026-12-18 10:15:00'
+        '400':
+          description: Invalid client ID or malformed `x-user-email` header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Invalid client ID
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: Client not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Client not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    put:
+      tags:
+        - Clients
+      summary: Update a client
+      description: Updates one or more fields on an existing client owned by the authenticated user.
+      operationId: updateClient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientUpdate'
+            example:
+              name: Acme Corporation
+              department: Platform Engineering
+      responses:
+        '200':
+          description: Client updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientMutationResponse'
+              example:
+                message: Client updated successfully
+                client:
+                  id: 1
+                  name: Acme Corporation
+                  description: Enterprise platform retainer
+                  department: Platform Engineering
+                  email: billing@acme.com
+                  created_at: '2026-12-18 10:15:00'
+                  updated_at: '2026-12-18 11:00:00'
+        '400':
+          description: Invalid client ID, validation error (including empty body), or malformed `x-user-email` header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Validation error
+                details:
+                  - '"value" must have at least 1 key'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: Client not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Client not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      tags:
+        - Clients
+      summary: Delete a client
+      description: Deletes a client owned by the authenticated user.
+      operationId: deleteClient
+      responses:
+        '200':
+          description: Client deleted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Client deleted successfully
+        '400':
+          description: Invalid client ID or malformed `x-user-email` header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Invalid client ID
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: Client not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Client not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/work-entries:
+    get:
+      tags:
+        - Work Entries
+      summary: List work entries
+      description: |
+        Returns all work entries belonging to the authenticated user (including `client_name`),
+        ordered by `date DESC, created_at DESC`. Optionally filtered by `clientId`.
+      operationId: listWorkEntries
+      parameters:
+        - name: clientId
+          in: query
+          required: false
+          description: Optional client ID to filter work entries
+          schema:
+            type: integer
+            minimum: 1
+          example: 1
+      responses:
+        '200':
+          description: List of work entries
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - workEntries
+                properties:
+                  workEntries:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WorkEntry'
+              example:
+                workEntries:
+                  - id: 10
+                    client_id: 1
+                    hours: 3.5
+                    description: Implemented OpenAPI documentation
+                    date: '2026-12-18'
+                    created_at: '2026-12-18 11:30:00'
+                    updated_at: '2026-12-18 11:30:00'
+                    client_name: Acme Corp
+        '400':
+          description: Invalid `clientId` query parameter or malformed `x-user-email` header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Invalid client ID
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    post:
+      tags:
+        - Work Entries
+      summary: Create a new work entry
+      description: |
+        Creates a new hourly work entry for a client owned by the authenticated user.
+        Note: Providing a nonexistent `clientId` (or one owned by another user) returns `400`, not `404`.
+      operationId: createWorkEntry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkEntryInput'
+            example:
+              clientId: 1
+              hours: 3.5
+              description: Implemented OpenAPI documentation
+              date: '2026-12-18'
+      responses:
+        '201':
+          description: Work entry created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkEntryMutationResponse'
+              example:
+                message: Work entry created successfully
+                workEntry:
+                  id: 10
+                  client_id: 1
+                  hours: 3.5
+                  description: Implemented OpenAPI documentation
+                  date: '2026-12-18'
+                  created_at: '2026-12-18 11:30:00'
+                  updated_at: '2026-12-18 11:30:00'
+                  client_name: Acme Corp
+        '400':
+          description: |
+            Validation error, malformed `x-user-email` header, or nonexistent/unowned `clientId`
+            (returns `400`, not `404`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                validationError:
+                  summary: Joi validation error
+                  value:
+                    error: Validation error
+                    details:
+                      - '"hours" must be less than or equal to 24'
+                nonexistentClient:
+                  summary: Nonexistent or unowned clientId
+                  value:
+                    error: Client not found or does not belong to user
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/work-entries/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Work entry ID
+        schema:
+          type: integer
+          minimum: 1
+        example: 10
+
+    get:
+      tags:
+        - Work Entries
+      summary: Get a specific work entry
+      description: Returns a single work entry by ID (with `client_name`) if it belongs to the authenticated user.
+      operationId: getWorkEntryById
+      responses:
+        '200':
+          description: Work entry details
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - workEntry
+                properties:
+                  workEntry:
+                    $ref: '#/components/schemas/WorkEntry'
+              example:
+                workEntry:
+                  id: 10
+                  client_id: 1
+                  hours: 3.5
+                  description: Implemented OpenAPI documentation
+                  date: '2026-12-18'
+                  created_at: '2026-12-18 11:30:00'
+                  updated_at: '2026-12-18 11:30:00'
+                  client_name: Acme Corp
+        '400':
+          description: Invalid work entry ID or malformed `x-user-email` header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Invalid work entry ID
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: Work entry not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Work entry not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    put:
+      tags:
+        - Work Entries
+      summary: Update a work entry
+      description: |
+        Updates one or more fields on an existing work entry owned by the authenticated user.
+        Note: Providing a nonexistent `clientId` (or one owned by another user) returns `400`, not `404`.
+      operationId: updateWorkEntry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkEntryUpdate'
+            example:
+              hours: 4.25
+              description: Updated OpenAPI documentation and Swagger UI mount
+      responses:
+        '200':
+          description: Work entry updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkEntryMutationResponse'
+              example:
+                message: Work entry updated successfully
+                workEntry:
+                  id: 10
+                  client_id: 1
+                  hours: 4.25
+                  description: Updated OpenAPI documentation and Swagger UI mount
+                  date: '2026-12-18'
+                  created_at: '2026-12-18 11:30:00'
+                  updated_at: '2026-12-18 12:15:00'
+                  client_name: Acme Corp
+        '400':
+          description: |
+            Invalid work entry ID, validation error (including empty body), malformed `x-user-email` header,
+            or nonexistent/unowned `clientId` (returns `400`, not `404`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidId:
+                  summary: Invalid work entry ID
+                  value:
+                    error: Invalid work entry ID
+                nonexistentClient:
+                  summary: Nonexistent or unowned clientId
+                  value:
+                    error: Client not found or does not belong to user
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: Work entry not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Work entry not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      tags:
+        - Work Entries
+      summary: Delete a work entry
+      description: Deletes a work entry owned by the authenticated user.
+      operationId: deleteWorkEntry
+      responses:
+        '200':
+          description: Work entry deleted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Work entry deleted successfully
+        '400':
+          description: Invalid work entry ID or malformed `x-user-email` header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Invalid work entry ID
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: Work entry not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Work entry not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/reports/client/{clientId}:
+    get:
+      tags:
+        - Reports
+      summary: Get hourly report for a client
+      description: Returns the client summary, all work entries ordered by `date DESC`, total hours, and entry count.
+      operationId: getClientReport
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          description: Client ID
+          schema:
+            type: integer
+            minimum: 1
+          example: 1
+      responses:
+        '200':
+          description: Client hourly report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientReport'
+              example:
+                client:
+                  id: 1
+                  name: Acme Corp
+                workEntries:
+                  - id: 10
+                    hours: 3.5
+                    description: Implemented OpenAPI documentation
+                    date: '2026-12-18'
+                    created_at: '2026-12-18 11:30:00'
+                    updated_at: '2026-12-18 11:30:00'
+                totalHours: 3.5
+                entryCount: 1
+        '400':
+          description: Invalid client ID or malformed `x-user-email` header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Invalid client ID
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: Client not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Client not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/reports/export/csv/{clientId}:
+    get:
+      tags:
+        - Reports
+      summary: Export client report as CSV
+      description: Downloads a CSV file containing `Date,Hours,Description,Created At` for the specified client.
+      operationId: exportClientReportCsv
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          description: Client ID
+          schema:
+            type: integer
+            minimum: 1
+          example: 1
+      responses:
+        '200':
+          description: CSV report file attachment
+          headers:
+            Content-Disposition:
+              description: Attachment filename header
+              schema:
+                type: string
+                example: attachment; filename="Acme_Corp_report_2026-12-18T12-00-00-000Z.csv"
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                Date,Hours,Description,Created At
+                2026-12-18,3.5,Implemented OpenAPI documentation,2026-12-18 11:30:00
+        '400':
+          description: Invalid client ID or malformed `x-user-email` header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Invalid client ID
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: Client not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Client not found
+        '500':
+          description: Database or CSV generation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Failed to generate CSV report
+
+  /api/reports/export/pdf/{clientId}:
+    get:
+      tags:
+        - Reports
+      summary: Export client report as PDF
+      description: Streams a formatted PDF time report for the specified client.
+      operationId: exportClientReportPdf
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          description: Client ID
+          schema:
+            type: integer
+            minimum: 1
+          example: 1
+      responses:
+        '200':
+          description: PDF report file attachment
+          headers:
+            Content-Disposition:
+              description: Attachment filename header
+              schema:
+                type: string
+                example: attachment; filename="Acme_Corp_report_2026-12-18T12-00-00-000Z.pdf"
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Invalid client ID or malformed `x-user-email` header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Invalid client ID
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: Client not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Client not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  securitySchemes:
+    EmailHeaderAuth:
+      type: apiKey
+      in: header
+      name: x-user-email
+      description: |
+        User email address used for multi-tenant isolation (`backend/src/middleware/auth.js`).
+        Missing header returns `401`, malformed email returns `400`, and valid unknown emails are auto-registered.
+
+  responses:
+    UnauthorizedError:
+      description: Missing `x-user-email` header
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: User email required in x-user-email header
+
+    InvalidEmailHeaderError:
+      description: Malformed `x-user-email` header
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: Invalid email format
+
+    InternalServerError:
+      description: Unexpected server or database error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            generic:
+              summary: Generic internal error
+              value:
+                error: Internal server error
+            database:
+              summary: SQLite database error via errorHandler
+              value:
+                error: Database error
+                message: An error occurred while processing your request
+
+  schemas:
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - timestamp
+      properties:
+        status:
+          type: string
+          example: OK
+        timestamp:
+          type: string
+          format: date-time
+          example: '2026-12-18T12:00:00.000Z'
+
+    LoginInput:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+          example: alice@company.com
+
+    User:
+      type: object
+      required:
+        - email
+        - createdAt
+      properties:
+        email:
+          type: string
+          format: email
+          example: alice@company.com
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-18 10:00:00'
+
+    LoginResponse:
+      type: object
+      required:
+        - message
+        - user
+      properties:
+        message:
+          type: string
+          example: Login successful
+        user:
+          $ref: '#/components/schemas/User'
+
+    ClientInput:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Client name (trimmed, required)
+          example: Acme Corp
+        description:
+          type: string
+          maxLength: 1000
+          description: Optional client description (empty string allowed, stored as null)
+          example: Enterprise platform retainer
+        department:
+          type: string
+          maxLength: 255
+          description: Optional client department (empty string allowed, stored as null)
+          example: Engineering
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          description: Optional client contact email (empty string allowed, stored as null)
+          example: billing@acme.com
+
+    ClientUpdate:
+      type: object
+      minProperties: 1
+      description: At least one field must be provided.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Acme Corporation
+        description:
+          type: string
+          maxLength: 1000
+          example: Updated retainer scope
+        department:
+          type: string
+          maxLength: 255
+          example: Platform Engineering
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: finance@acme.com
+
+    Client:
+      type: object
+      required:
+        - id
+        - name
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: Acme Corp
+        description:
+          type: string
+          nullable: true
+          example: Enterprise platform retainer
+        department:
+          type: string
+          nullable: true
+          example: Engineering
+        email:
+          type: string
+          nullable: true
+          example: billing@acme.com
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-12-18 10:15:00'
+        updated_at:
+          type: string
+          format: date-time
+          example: '2026-12-18 10:15:00'
+
+    ClientMutationResponse:
+      type: object
+      required:
+        - message
+        - client
+      properties:
+        message:
+          type: string
+          example: Client created successfully
+        client:
+          $ref: '#/components/schemas/Client'
+
+    WorkEntryInput:
+      type: object
+      required:
+        - clientId
+        - hours
+        - date
+      properties:
+        clientId:
+          type: integer
+          minimum: 1
+          description: Positive integer ID of an existing client owned by the authenticated user
+          example: 1
+        hours:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 24
+          multipleOf: 0.01
+          description: Hours worked (0 < hours <= 24, up to 2 decimal places)
+          example: 3.5
+        description:
+          type: string
+          maxLength: 1000
+          description: Optional work description (empty string allowed, stored as null)
+          example: Implemented OpenAPI documentation
+        date:
+          type: string
+          format: date
+          description: ISO 8601 date string
+          example: '2026-12-18'
+
+    WorkEntryUpdate:
+      type: object
+      minProperties: 1
+      description: At least one field must be provided.
+      properties:
+        clientId:
+          type: integer
+          minimum: 1
+          example: 2
+        hours:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 24
+          multipleOf: 0.01
+          example: 4.25
+        description:
+          type: string
+          maxLength: 1000
+          example: Updated OpenAPI documentation and Swagger UI mount
+        date:
+          type: string
+          format: date
+          example: '2026-12-18'
+
+    WorkEntry:
+      type: object
+      required:
+        - id
+        - client_id
+        - hours
+        - date
+        - created_at
+        - updated_at
+        - client_name
+      properties:
+        id:
+          type: integer
+          example: 10
+        client_id:
+          type: integer
+          example: 1
+        hours:
+          type: number
+          example: 3.5
+        description:
+          type: string
+          nullable: true
+          example: Implemented OpenAPI documentation
+        date:
+          type: string
+          format: date
+          example: '2026-12-18'
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-12-18 11:30:00'
+        updated_at:
+          type: string
+          format: date-time
+          example: '2026-12-18 11:30:00'
+        client_name:
+          type: string
+          example: Acme Corp
+
+    WorkEntryMutationResponse:
+      type: object
+      required:
+        - message
+        - workEntry
+      properties:
+        message:
+          type: string
+          example: Work entry created successfully
+        workEntry:
+          $ref: '#/components/schemas/WorkEntry'
+
+    ReportWorkEntry:
+      type: object
+      required:
+        - id
+        - hours
+        - date
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          example: 10
+        hours:
+          type: number
+          example: 3.5
+        description:
+          type: string
+          nullable: true
+          example: Implemented OpenAPI documentation
+        date:
+          type: string
+          format: date
+          example: '2026-12-18'
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-12-18 11:30:00'
+        updated_at:
+          type: string
+          format: date-time
+          example: '2026-12-18 11:30:00'
+
+    ClientReport:
+      type: object
+      required:
+        - client
+        - workEntries
+        - totalHours
+        - entryCount
+      properties:
+        client:
+          type: object
+          required:
+            - id
+            - name
+          properties:
+            id:
+              type: integer
+              example: 1
+            name:
+              type: string
+              example: Acme Corp
+        workEntries:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportWorkEntry'
+        totalHours:
+          type: number
+          example: 3.5
+        entryCount:
+          type: integer
+          minimum: 0
+          example: 1
+
+    MessageResponse:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          example: Operation completed successfully
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      description: |
+        Standard error payload returned by route handlers and `backend/src/middleware/errorHandler.js`:
+        - Joi validation errors return `400` with `error` and `details`.
+        - SQLite errors return `500` with `error` and `message`.
+        - Default errors return `err.status || 500` with `error`.
+      properties:
+        error:
+          type: string
+          example: Validation error
+        details:
+          type: array
+          items:
+            type: string
+          description: Present on Joi validation errors (HTTP 400)
+          example:
+            - '"name" is required'
+        message:
+          type: string
+          description: Present on SQLite database errors (HTTP 500)
+          example: An error occurred while processing your request
