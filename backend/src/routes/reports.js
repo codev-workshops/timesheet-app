@@ -5,6 +5,7 @@ const createCsvWriter = require('csv-writer').createObjectCsvWriter;
 const PDFDocument = require('pdfkit');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 
 const router = express.Router();
 
@@ -100,10 +101,11 @@ router.get('/export/csv/:clientId', (req, res) => {
             return res.status(500).json({ error: 'Internal server error' });
           }
           
-          // Create temporary CSV file
+          // Create temporary CSV file with unique suffix to avoid collisions under concurrent requests
           const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+          const uniqueSuffix = crypto.randomBytes(6).toString('hex');
           const filename = `${client.name.replace(/[^a-zA-Z0-9]/g, '_')}_report_${timestamp}.csv`;
-          const tempPath = path.join(__dirname, '../../temp', filename);
+          const tempPath = path.join(__dirname, '../../temp', `${uniqueSuffix}_${filename}`);
           
           // Ensure temp directory exists
           const tempDir = path.dirname(tempPath);

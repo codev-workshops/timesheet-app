@@ -22,12 +22,16 @@ app.use(cors({
   credentials: true
 }));
 
-// Rate limiting
-const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100 // limit each IP to 100 requests per windowMs
-});
-app.use(limiter);
+// Rate limiting (configurable for load testing; defaults to 100 req / 15 min per IP)
+if (process.env.DISABLE_RATE_LIMIT !== 'true') {
+  const windowMs = parseInt(process.env.RATE_LIMIT_WINDOW_MS || String(15 * 60 * 1000), 10);
+  const max = parseInt(process.env.RATE_LIMIT_MAX || '100', 10);
+  const limiter = rateLimit({
+    windowMs,
+    max
+  });
+  app.use(limiter);
+}
 
 // Logging
 app.use(morgan('combined'));

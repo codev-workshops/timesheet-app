@@ -11,7 +11,12 @@
     "test:coverage": "jest --coverage",
     "test:coverage:html": "jest --coverage && open coverage/index.html",
     "test:verbose": "jest --verbose",
-    "test:ci": "jest --coverage --ci --maxWorkers=2"
+    "test:ci": "jest --coverage --ci --maxWorkers=2",
+    "test:load": "k6 run -e PROFILE=load ../loadtest/main.js",
+    "test:load:smoke": "k6 run -e PROFILE=smoke ../loadtest/main.js",
+    "test:load:stress": "k6 run -e PROFILE=stress ../loadtest/main.js",
+    "test:load:spike": "k6 run -e PROFILE=spike ../loadtest/main.js",
+    "test:load:soak": "k6 run -e PROFILE=soak ../loadtest/main.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
