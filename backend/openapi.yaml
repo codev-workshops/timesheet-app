@@ -14,6 +14,8 @@ info:
     - Valid unknown emails are automatically registered in the `users` table.
 
 servers:
+  - url: /
+    description: Current server (same origin)
   - url: http://localhost:3001
     description: Local development server
 
@@ -459,7 +461,7 @@ paths:
                     client_id: 1
                     hours: 3.5
                     description: Implemented OpenAPI documentation
-                    date: '2026-12-18'
+                    date: 1797552000000
                     created_at: '2026-12-18 11:30:00'
                     updated_at: '2026-12-18 11:30:00'
                     client_name: Acme Corp
@@ -509,7 +511,7 @@ paths:
                   client_id: 1
                   hours: 3.5
                   description: Implemented OpenAPI documentation
-                  date: '2026-12-18'
+                  date: 1797552000000
                   created_at: '2026-12-18 11:30:00'
                   updated_at: '2026-12-18 11:30:00'
                   client_name: Acme Corp
@@ -572,7 +574,7 @@ paths:
                   client_id: 1
                   hours: 3.5
                   description: Implemented OpenAPI documentation
-                  date: '2026-12-18'
+                  date: 1797552000000
                   created_at: '2026-12-18 11:30:00'
                   updated_at: '2026-12-18 11:30:00'
                   client_name: Acme Corp
@@ -628,7 +630,7 @@ paths:
                   client_id: 1
                   hours: 4.25
                   description: Updated OpenAPI documentation and Swagger UI mount
-                  date: '2026-12-18'
+                  date: 1797552000000
                   created_at: '2026-12-18 11:30:00'
                   updated_at: '2026-12-18 12:15:00'
                   client_name: Acme Corp
@@ -729,7 +731,7 @@ paths:
                   - id: 10
                     hours: 3.5
                     description: Implemented OpenAPI documentation
-                    date: '2026-12-18'
+                    date: 1797552000000
                     created_at: '2026-12-18 11:30:00'
                     updated_at: '2026-12-18 11:30:00'
                 totalHours: 3.5
@@ -1143,9 +1145,13 @@ components:
           nullable: true
           example: Implemented OpenAPI documentation
         date:
-          type: string
-          format: date
-          example: '2026-12-18'
+          oneOf:
+            - type: integer
+              format: int64
+            - type: string
+              format: date
+          description: Unix epoch milliseconds (stored from Joi's parsed Date object) or ISO date string
+          example: 1797552000000
         created_at:
           type: string
           format: date-time
@@ -1190,9 +1196,13 @@ components:
           nullable: true
           example: Implemented OpenAPI documentation
         date:
-          type: string
-          format: date
-          example: '2026-12-18'
+          oneOf:
+            - type: integer
+              format: int64
+            - type: string
+              format: date
+          description: Unix epoch milliseconds (stored from Joi's parsed Date object) or ISO date string
+          example: 1797552000000
         created_at:
           type: string
           format: date-time
