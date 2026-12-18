@@ -6,6 +6,7 @@ A Node.js/Express backend API for employee time tracking application with SQLite
 
 - **User Authentication**: Simple email-based authentication
 - **Client Management**: CRUD operations for clients
+- **Project Management**: CRUD operations for projects linked to clients
 - **Work Entry Management**: Track hourly work for different clients
 - **Reporting**: Generate and export reports in CSV/PDF formats
 - **Data Validation**: Input validation using Joi
@@ -23,6 +24,13 @@ A Node.js/Express backend API for employee time tracking application with SQLite
 - `GET /api/clients/:id` - Get specific client
 - `PUT /api/clients/:id` - Update client
 - `DELETE /api/clients/:id` - Delete client
+
+### Projects
+- `GET /api/projects` - Get all projects for authenticated user (joined with client name)
+- `POST /api/projects` - Create new project
+- `GET /api/projects/:id` - Get specific project
+- `PUT /api/projects/:id` - Update project
+- `DELETE /api/projects/:id` - Delete project
 
 ### Work Entries
 - `GET /api/work-entries` - Get all work entries (with optional client filter)
@@ -78,6 +86,17 @@ x-user-email: user@company.com
 - `name` (TEXT, NOT NULL)
 - `description` (TEXT)
 - `user_email` (TEXT, FOREIGN KEY)
+- `created_at` (DATETIME)
+- `updated_at` (DATETIME)
+
+### Projects
+- `id` (INTEGER, PRIMARY KEY)
+- `name` (TEXT, NOT NULL)
+- `description` (TEXT)
+- `client_id` (INTEGER, NOT NULL, FOREIGN KEY -> `clients.id` ON DELETE CASCADE)
+- `start_date` (DATE)
+- `status` (TEXT, NOT NULL, DEFAULT `'active'`; allowed: `'active'`, `'completed'`, `'on-hold'`)
+- `user_email` (TEXT, NOT NULL, FOREIGN KEY -> `users.email` ON DELETE CASCADE)
 - `created_at` (DATETIME)
 - `updated_at` (DATETIME)
 
