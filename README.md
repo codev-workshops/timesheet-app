@@ -89,6 +89,36 @@ A full-stack web application for tracking and reporting employee hourly work acr
 ### Prerequisites
 - Node.js 18+ installed
 - npm or yarn package manager
+- [gitleaks](https://github.com/gitleaks/gitleaks#installing) installed on your `PATH` (for the pre-commit secret-scanning hook)
+
+### Root Tooling & Pre-Commit Secret Scanning
+
+Install root dependencies once to enable the Husky pre-commit hook (`gitleaks protect --staged`):
+```bash
+npm install
+```
+
+Every commit is automatically scanned by Gitleaks before it is created, and pull requests are scanned by `.github/workflows/gitleaks.yml` using `.gitleaks.toml`. **Never commit `.env` files, API keys, tokens, or passwords to git.**
+
+### Environment Variables
+
+All secrets and environment-specific settings must be supplied via environment variables (loaded automatically by `dotenv` in `backend/src/server.js`):
+
+- **Backend (`backend/.env`, copied from `backend/.env.example`)**:
+  - `PORT` — API server port (default: `3001`)
+  - `NODE_ENV` — Runtime environment (`development` / `production`)
+  - `FRONTEND_URL` — Allowed CORS origin (default: `http://localhost:5173`)
+  - `JWT_SECRET` — Secret key for signing JWTs (use a strong random value in production)
+  - `JWT_EXPIRES_IN` — JWT expiration window (default: `24h`)
+  - `DATABASE_PATH` — SQLite path (default: `:memory:`)
+  - `DATABASE_URL` — PostgreSQL connection string for production deployments
+  - `SENDGRID_API_KEY` — SendGrid API key for transactional email
+- **Frontend (`frontend/.env`, copied from `frontend/.env.example`)**:
+  - `VITE_API_URL` — Backend API base URL (default: `http://localhost:3001`)
+- **CI/CD (`.github/workflows/deploy.yml`)**:
+  - Configure `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `SLACK_BOT_TOKEN`, `GITHUB_PAT`, and `STRIPE_SECRET_KEY` as GitHub Actions repository/environment secrets — never hardcode them in workflow YAML.
+
+`.env` files are gitignored at the repository root and in `backend/` and `frontend/`. Always keep `.env.example` files limited to non-secret placeholder values.
 
 ### Backend Setup
 
@@ -107,13 +137,7 @@ npm install
 cp .env.example .env
 ```
 
-4. Update `.env` with your configuration:
-```bash
-PORT=3001
-NODE_ENV=development
-FRONTEND_URL=http://localhost:5173
-JWT_SECRET=your-secure-secret-key-change-this
-```
+4. Update `backend/.env` with your local configuration (never commit this file).
 
 5. Start the development server:
 ```bash
