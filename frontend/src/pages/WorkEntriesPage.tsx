@@ -254,6 +254,7 @@ const WorkEntriesPage: React.FC = () => {
                         </TableCell>
                         <TableCell align="right">
                           <IconButton
+                            aria-label="Edit work entry"
                             onClick={() => handleOpen(entry)}
                             color="primary"
                             size="small"
@@ -261,6 +262,7 @@ const WorkEntriesPage: React.FC = () => {
                             <EditIcon />
                           </IconButton>
                           <IconButton
+                            aria-label="Delete work entry"
                             onClick={() => handleDelete(entry)}
                             color="error"
                             size="small"
@@ -292,8 +294,10 @@ const WorkEntriesPage: React.FC = () => {
           <form onSubmit={handleSubmit}>
             <DialogContent>
               <FormControl fullWidth margin="dense" required>
-                <InputLabel>Client</InputLabel>
+                <InputLabel id="work-entry-client-label">Client</InputLabel>
                 <Select
+                  labelId="work-entry-client-label"
+                  label="Client"
                   value={formData.clientId}
                   onChange={(e) => setFormData({ ...formData, clientId: Number(e.target.value) })}
                   disabled={createMutation.isPending || updateMutation.isPending}
