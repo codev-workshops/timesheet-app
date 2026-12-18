@@ -13,6 +13,8 @@ A Node.js/Express backend API for employee time tracking application with SQLite
 
 ## API Endpoints
 
+Interactive OpenAPI 3.0.3 documentation (Swagger UI) is served at `http://localhost:3001/api-docs` when the backend is running (sourced from `openapi.yaml`).
+
 ### Authentication
 - `POST /api/auth/login` - User login with email
 - `GET /api/auth/me` - Get current user info
