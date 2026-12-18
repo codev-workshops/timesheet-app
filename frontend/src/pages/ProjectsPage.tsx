@@ -67,6 +67,15 @@ const formatDateForInput = (dateValue: string | null): string => {
   return parsed.toISOString().slice(0, 10);
 };
 
+const formatDateForDisplay = (dateValue: string): string => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateValue);
+  if (match) {
+    const [, year, month, day] = match;
+    return new Date(Number(year), Number(month) - 1, Number(day)).toLocaleDateString();
+  }
+  return new Date(dateValue).toLocaleDateString();
+};
+
 interface ProjectFormState {
   name: string;
   description: string;
@@ -276,7 +285,7 @@ const ProjectsPage: React.FC = () => {
                     <TableCell>
                       {project.start_date ? (
                         <Typography variant="body2" color="text.secondary">
-                          {new Date(project.start_date).toLocaleDateString()}
+                          {formatDateForDisplay(project.start_date)}
                         </Typography>
                       ) : (
                         <Chip label="-" size="small" variant="outlined" />
