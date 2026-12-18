@@ -7,6 +7,7 @@ const rateLimit = require('express-rate-limit');
 
 const authRoutes = require('./routes/auth');
 const clientRoutes = require('./routes/clients');
+const projectRoutes = require('./routes/projects');
 const workEntryRoutes = require('./routes/workEntries');
 const reportRoutes = require('./routes/reports');
 
@@ -41,10 +42,13 @@ app.use(cors({
   credentials: true
 }));
 
-// Rate limiting
+// Rate limiting (configurable via RATE_LIMIT_MAX; set 0 to disable)
+const parsedRateLimit = parseInt(process.env.RATE_LIMIT_MAX, 10);
+const rateLimitMax = Number.isInteger(parsedRateLimit) && parsedRateLimit >= 0 ? parsedRateLimit : 100;
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100 // limit each IP to 100 requests per windowMs
+  max: rateLimitMax, // limit each IP to rateLimitMax requests per windowMs
+  skip: () => rateLimitMax === 0
 });
 app.use(limiter);
 
@@ -63,6 +67,7 @@ app.get('/health', (req, res) => {
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/clients', clientRoutes);
+app.use('/api/projects', projectRoutes);
 app.use('/api/work-entries', workEntryRoutes);
 app.use('/api/reports', reportRoutes);
 
