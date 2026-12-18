@@ -3,7 +3,12 @@ import { format, parseISO } from 'date-fns';
 // API stores work-entry dates as 'YYYY-MM-DD' text. Parsing such strings with
 // `new Date()` treats them as UTC midnight, which renders as the previous day
 // in timezones behind UTC. parseISO parses them as local midnight instead.
-export function parseEntryDate(value: string): Date {
+// Also tolerate legacy epoch-ms values so unmigrated rows never crash the UI.
+export function parseEntryDate(value: string | number): Date {
+  if (typeof value === 'number' || /^\d+$/.test(value)) {
+    const ms = typeof value === 'number' ? value : Number(value);
+    return parseISO(new Date(ms).toISOString().slice(0, 10));
+  }
   return parseISO(value);
 }
 
