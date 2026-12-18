@@ -1,0 +1,12 @@
+{
+  "name": "timesheet-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Root workspace tooling for timesheet-app (git hooks & secret scanning)",
+  "scripts": {
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7"
+  }
+}

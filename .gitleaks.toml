@@ -1,0 +1,14 @@
+title = "gitleaks configuration for timesheet-app"
+
+[extend]
+useDefault = true
+
+# Baseline allowlist scoped strictly to the initial sync commit (2026-09-03)
+# that introduced the known historical secrets. All 5 detected secrets plus
+# associated credentials have been migrated out of HEAD and flagged for rotation.
+# Any NEW secret introduced in subsequent commits or staged changes will fail.
+[[allowlists]]
+description = "Known historical findings in initial sync commit 82cdf7c8 (flagged for rotation)"
+commits = [
+  "82cdf7c82d539be2857ca978acf96a3c8f717108",
+]
