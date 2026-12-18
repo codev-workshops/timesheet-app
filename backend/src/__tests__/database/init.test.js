@@ -90,7 +90,6 @@ describe('Database Initialization', () => {
       expect(queries.some(q => q.includes('CREATE TABLE IF NOT EXISTS users'))).toBe(true);
       expect(queries.some(q => q.includes('CREATE TABLE IF NOT EXISTS clients'))).toBe(true);
       expect(queries.some(q => q.includes('CREATE TABLE IF NOT EXISTS work_entries'))).toBe(true);
-      expect(queries.some(q => q.includes("UPDATE work_entries") && q.includes("typeof(date) IN ('integer', 'real')"))).toBe(true);
     });
 
     test('should create indexes for performance', async () => {

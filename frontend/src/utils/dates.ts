@@ -7,7 +7,11 @@ import { format, parseISO } from 'date-fns';
 export function parseEntryDate(value: string | number): Date {
   if (typeof value === 'number' || /^\d+$/.test(value)) {
     const ms = typeof value === 'number' ? value : Number(value);
-    return parseISO(new Date(ms).toISOString().slice(0, 10));
+    const parsed = new Date(ms);
+    if (!isNaN(parsed.getTime())) {
+      return parseISO(parsed.toISOString().slice(0, 10));
+    }
+    return parsed;
   }
   return parseISO(value);
 }
@@ -22,6 +26,6 @@ export function formatEntryDate(date: Date): string {
 // which Date parses as local time. Append 'Z' when no timezone offset is present.
 export function formatApiTimestamp(timestamp: string): string {
   const normalized = timestamp.includes('T') ? timestamp : timestamp.replace(' ', 'T');
-  const withZone = /[zZ]|[+-]\d{2}:?\d{2}$/.test(normalized) ? normalized : `${normalized}Z`;
+  const withZone = /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(normalized) ? normalized : `${normalized}Z`;
   return new Date(withZone).toLocaleDateString();
 }

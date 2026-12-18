@@ -86,11 +86,17 @@ async function initializeDatabase() {
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_date ON work_entries (date)`);
 
       // Migrate any legacy work_entries rows whose date was bound as epoch milliseconds
-      database.run(`
-        UPDATE work_entries
-        SET date = strftime('%Y-%m-%d', date / 1000, 'unixepoch')
-        WHERE typeof(date) IN ('integer', 'real')
-      `);
+      database.run(
+        `UPDATE work_entries
+         SET date = strftime('%Y-%m-%d', date / 1000, 'unixepoch')
+         WHERE typeof(date) IN ('integer', 'real')
+           AND strftime('%Y-%m-%d', date / 1000, 'unixepoch') IS NOT NULL`,
+        (err) => {
+          if (err) {
+            console.error('Error migrating legacy work_entries dates:', err);
+          }
+        }
+      );
 
       console.log('Database tables created successfully');
       resolve();
