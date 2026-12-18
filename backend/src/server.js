@@ -23,9 +23,11 @@ app.use(cors({
 }));
 
 // Rate limiting
+const rateLimitWindowMs = parseInt(process.env.RATE_LIMIT_WINDOW_MS, 10) || 15 * 60 * 1000;
+const rateLimitMax = parseInt(process.env.RATE_LIMIT_MAX, 10) || 100;
 const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100 // limit each IP to 100 requests per windowMs
+  windowMs: rateLimitWindowMs, // default: 15 minutes
+  max: rateLimitMax // default: limit each IP to 100 requests per windowMs
 });
 app.use(limiter);
 
