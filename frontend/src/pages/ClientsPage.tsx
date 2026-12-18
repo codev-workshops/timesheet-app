@@ -29,6 +29,7 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import apiClient from '../api/client';
 import { type Client } from '../types/api';
+import { formatApiTimestamp } from '../utils/dates';
 
 const ClientsPage: React.FC = () => {
   const [open, setOpen] = useState(false);
@@ -51,8 +52,9 @@ const ClientsPage: React.FC = () => {
       handleClose();
     },
     onError: (err: unknown) => {
-      const error = err as { response?: { data?: { error?: string } } };
-      setError(error.response?.data?.error || 'Failed to create client');
+      const error = err as { response?: { data?: { error?: string; details?: string[] } } };
+      const data = error.response?.data;
+      setError(data?.details?.[0] || data?.error || 'Failed to create client');
     },
   });
 
@@ -64,8 +66,9 @@ const ClientsPage: React.FC = () => {
       handleClose();
     },
     onError: (err: unknown) => {
-      const error = err as { response?: { data?: { error?: string } } };
-      setError(error.response?.data?.error || 'Failed to update client');
+      const error = err as { response?: { data?: { error?: string; details?: string[] } } };
+      const data = error.response?.data;
+      setError(data?.details?.[0] || data?.error || 'Failed to update client');
     },
   });
 
@@ -245,7 +248,7 @@ const ClientsPage: React.FC = () => {
                     </TableCell>
                     <TableCell>
                       <Typography variant="body2" color="text.secondary">
-                        {new Date(client.created_at).toLocaleDateString()}
+                        {formatApiTimestamp(client.created_at)}
                       </Typography>
                     </TableCell>
                     <TableCell align="right">

@@ -87,6 +87,11 @@ router.post('/', (req, res, next) => {
     const { clientId, hours, description, date } = value;
     const db = getDatabase();
 
+    // Joi coerces `date` to a Date object, which sqlite3 binds as epoch
+    // milliseconds. Normalize to 'YYYY-MM-DD' text so the API and exports
+    // return calendar dates, not timestamps.
+    const dateString = date.toISOString().slice(0, 10);
+
     // Verify client exists and belongs to user
     db.get(
       'SELECT id FROM clients WHERE id = ? AND user_email = ?',
@@ -104,7 +109,7 @@ router.post('/', (req, res, next) => {
         // Create work entry
         db.run(
           'INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES (?, ?, ?, ?, ?)',
-          [clientId, req.userEmail, hours, description || null, date],
+          [clientId, req.userEmail, hours, description || null, dateString],
           function(err) {
             if (err) {
               console.error('Database error:', err);
@@ -214,7 +219,7 @@ router.put('/:id', (req, res, next) => {
 
           if (value.date !== undefined) {
             updates.push('date = ?');
-            values.push(value.date);
+            values.push(value.date.toISOString().slice(0, 10));
           }
 
           updates.push('updated_at = CURRENT_TIMESTAMP');
