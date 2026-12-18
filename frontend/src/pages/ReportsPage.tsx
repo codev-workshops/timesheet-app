@@ -126,8 +126,9 @@ const ReportsPage: React.FC = () => {
             <Grid container spacing={3} alignItems="center">
               <Grid size={{ xs: 12, md: 6 }}>
                 <FormControl fullWidth>
-                  <InputLabel>Select Client</InputLabel>
+                  <InputLabel id="report-client-select-label">Select Client</InputLabel>
                   <Select
+                    labelId="report-client-select-label"
                     value={selectedClientId}
                     onChange={(e) => setSelectedClientId(Number(e.target.value))}
                     label="Select Client"
@@ -183,7 +184,7 @@ const ReportsPage: React.FC = () => {
                       <Typography color="textSecondary" gutterBottom>
                         Total Hours
                       </Typography>
-                      <Typography variant="h4" component="div">
+                      <Typography variant="h4" component="div" data-testid="report-total-hours">
                         {report.totalHours.toFixed(2)}
                       </Typography>
                     </CardContent>
@@ -195,7 +196,7 @@ const ReportsPage: React.FC = () => {
                       <Typography color="textSecondary" gutterBottom>
                         Total Entries
                       </Typography>
-                      <Typography variant="h4" component="div">
+                      <Typography variant="h4" component="div" data-testid="report-total-entries">
                         {report.entryCount}
                       </Typography>
                     </CardContent>
@@ -207,7 +208,7 @@ const ReportsPage: React.FC = () => {
                       <Typography color="textSecondary" gutterBottom>
                         Average Hours per Entry
                       </Typography>
-                      <Typography variant="h4" component="div">
+                      <Typography variant="h4" component="div" data-testid="report-avg-hours">
                         {report.entryCount > 0 ? (report.totalHours / report.entryCount).toFixed(2) : '0.00'}
                       </Typography>
                     </CardContent>

@@ -250,6 +250,7 @@ const ClientsPage: React.FC = () => {
                     </TableCell>
                     <TableCell align="right">
                       <IconButton
+                        aria-label={`Edit ${client.name}`}
                         onClick={() => handleOpen(client)}
                         color="primary"
                         size="small"
@@ -257,6 +258,7 @@ const ClientsPage: React.FC = () => {
                         <EditIcon />
                       </IconButton>
                       <IconButton
+                        aria-label={`Delete ${client.name}`}
                         onClick={() => handleDelete(client)}
                         color="error"
                         size="small"
