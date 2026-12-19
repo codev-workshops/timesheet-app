@@ -38,8 +38,12 @@ const app = express();
 app.use(express.json());
 app.use('/api/reports', reportRoutes);
 
+const csvWriter = require('csv-writer');
+const PDFDocument = require('pdfkit');
+
 describe('Report Routes', () => {
   let mockDb;
+  let mockPdfDoc;
 
   beforeEach(() => {
     mockDb = {
@@ -47,11 +51,36 @@ describe('Report Routes', () => {
       get: jest.fn()
     };
     getDatabase.mockReturnValue(mockDb);
-    
+
+    // Reset csv-writer default mock so error tests cannot leak implementations
+    csvWriter.createObjectCsvWriter.mockReturnValue({
+      writeRecords: jest.fn().mockResolvedValue(undefined)
+    });
+
+    // Fresh PDFDocument mock per test that ends the piped HTTP response
+    let pipedRes = null;
+    mockPdfDoc = {
+      fontSize: jest.fn().mockReturnThis(),
+      text: jest.fn().mockReturnThis(),
+      moveDown: jest.fn().mockReturnThis(),
+      moveTo: jest.fn().mockReturnThis(),
+      lineTo: jest.fn().mockReturnThis(),
+      stroke: jest.fn().mockReturnThis(),
+      addPage: jest.fn().mockReturnThis(),
+      pipe: jest.fn((dest) => {
+        pipedRes = dest;
+      }),
+      end: jest.fn(() => {
+        if (pipedRes) pipedRes.end();
+      }),
+      y: 100
+    };
+    PDFDocument.mockImplementation(() => mockPdfDoc);
+
     // Mock fs methods
     fs.existsSync = jest.fn().mockReturnValue(true);
     fs.mkdirSync = jest.fn();
-    fs.unlink = jest.fn((path, callback) => callback(null));
+    fs.unlink = jest.fn((filePath, callback) => callback(null));
   });
 
   afterEach(() => {
@@ -316,8 +345,7 @@ describe('Report Routes', () => {
         callback(null, mockWorkEntries);
       });
 
-      const csvWriter = require('csv-writer');
-      csvWriter.createObjectCsvWriter.mockReturnValue({
+      csvWriter.createObjectCsvWriter.mockReturnValueOnce({
         writeRecords: jest.fn().mockRejectedValue(new Error('Write failed'))
       });
 
@@ -325,6 +353,79 @@ describe('Report Routes', () => {
 
       expect(response.status).toBe(500);
       expect(response.body).toEqual({ error: 'Failed to generate CSV report' });
+    });
+
+    test('should export CSV, send download, and clean up temp file on success', async () => {
+      const mockClient = { id: 1, name: 'Test Client' };
+      const mockWorkEntries = [
+        { date: '2024-01-01', hours: 5, description: 'Work 1', created_at: '2024-01-01' }
+      ];
+      const mockWriteRecords = jest.fn().mockResolvedValue(undefined);
+      csvWriter.createObjectCsvWriter.mockReturnValueOnce({
+        writeRecords: mockWriteRecords
+      });
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, mockClient);
+      });
+
+      mockDb.all.mockImplementation((query, params, callback) => {
+        callback(null, mockWorkEntries);
+      });
+
+      const downloadSpy = jest.spyOn(express.response, 'download').mockImplementation(function(filePath, filename, callback) {
+        this.status(200).send('csv-data');
+        callback(null);
+      });
+
+      try {
+        const response = await request(app).get('/api/reports/export/csv/1');
+
+        expect(response.status).toBe(200);
+        expect(mockWriteRecords).toHaveBeenCalledWith(mockWorkEntries);
+        expect(downloadSpy).toHaveBeenCalledWith(
+          expect.stringContaining('Test_Client_report_'),
+          expect.stringMatching(/^Test_Client_report_.*\.csv$/),
+          expect.any(Function)
+        );
+        expect(fs.unlink).toHaveBeenCalledWith(
+          expect.stringContaining('Test_Client_report_'),
+          expect.any(Function)
+        );
+      } finally {
+        downloadSpy.mockRestore();
+      }
+    });
+
+    test('should log errors when CSV download and temp file cleanup fail', async () => {
+      const mockClient = { id: 1, name: 'Test Client' };
+      const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, mockClient);
+      });
+
+      mockDb.all.mockImplementation((query, params, callback) => {
+        callback(null, []);
+      });
+
+      fs.unlink = jest.fn((filePath, callback) => callback(new Error('Unlink failed')));
+
+      const downloadSpy = jest.spyOn(express.response, 'download').mockImplementation(function(filePath, filename, callback) {
+        callback(new Error('Send failed'));
+        this.status(500).end();
+      });
+
+      try {
+        const response = await request(app).get('/api/reports/export/csv/1');
+
+        expect(response.status).toBe(500);
+        expect(consoleErrorSpy).toHaveBeenCalledWith('Error sending file:', expect.any(Error));
+        expect(consoleErrorSpy).toHaveBeenCalledWith('Error deleting temp file:', expect.any(Error));
+      } finally {
+        downloadSpy.mockRestore();
+        consoleErrorSpy.mockRestore();
+      }
     });
 
     test('should verify CSV export calls correct database queries', async () => {
@@ -338,8 +439,7 @@ describe('Report Routes', () => {
         callback(null, []);
       });
 
-      const csvWriter = require('csv-writer');
-      csvWriter.createObjectCsvWriter.mockReturnValue({
+      csvWriter.createObjectCsvWriter.mockReturnValueOnce({
         writeRecords: jest.fn().mockRejectedValue(new Error('Write failed'))
       });
 
@@ -368,8 +468,7 @@ describe('Report Routes', () => {
 
       fs.existsSync.mockReturnValue(false);
 
-      const csvWriter = require('csv-writer');
-      csvWriter.createObjectCsvWriter.mockReturnValue({
+      csvWriter.createObjectCsvWriter.mockReturnValueOnce({
         writeRecords: jest.fn().mockRejectedValue(new Error('Write failed'))
       });
 
@@ -392,8 +491,7 @@ describe('Report Routes', () => {
 
       fs.existsSync.mockReturnValue(true);
 
-      const csvWriter = require('csv-writer');
-      csvWriter.createObjectCsvWriter.mockReturnValue({
+      csvWriter.createObjectCsvWriter.mockReturnValueOnce({
         writeRecords: jest.fn().mockRejectedValue(new Error('Write failed'))
       });
 
@@ -405,6 +503,60 @@ describe('Report Routes', () => {
 
 
   describe('PDF Export Success Path', () => {
+    test('should generate and stream PDF report with entries, fallback description, and separator lines', async () => {
+      const mockClient = { id: 1, name: 'Acme Corp' };
+      const mockWorkEntries = [
+        { date: '2024-01-05', hours: 2.5, description: 'Task 1', created_at: '2024-01-05' },
+        { date: '2024-01-04', hours: 3.0, description: '', created_at: '2024-01-04' },
+        { date: '2024-01-03', hours: 1.5, description: 'Task 3', created_at: '2024-01-03' },
+        { date: '2024-01-02', hours: 4.0, description: 'Task 4', created_at: '2024-01-02' },
+        { date: '2024-01-01', hours: 2.0, description: null, created_at: '2024-01-01' }
+      ];
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, mockClient);
+      });
+
+      mockDb.all.mockImplementation((query, params, callback) => {
+        callback(null, mockWorkEntries);
+      });
+
+      const response = await request(app).get('/api/reports/export/pdf/1');
+
+      expect(response.status).toBe(200);
+      expect(response.headers['content-type']).toContain('application/pdf');
+      expect(response.headers['content-disposition']).toMatch(/^attachment; filename="Acme_Corp_report_.*\.pdf"$/);
+      expect(mockPdfDoc.pipe).toHaveBeenCalled();
+      expect(mockPdfDoc.text).toHaveBeenCalledWith('Time Report for Acme Corp', { align: 'center' });
+      expect(mockPdfDoc.text).toHaveBeenCalledWith('Total Hours: 13.00');
+      expect(mockPdfDoc.text).toHaveBeenCalledWith('Total Entries: 5');
+      expect(mockPdfDoc.text).toHaveBeenCalledWith('No description', 230, expect.any(Number), { width: 300 });
+      // 1 header divider + 1 divider after 5th entry
+      expect(mockPdfDoc.stroke).toHaveBeenCalledTimes(2);
+      expect(mockPdfDoc.addPage).not.toHaveBeenCalled();
+      expect(mockPdfDoc.end).toHaveBeenCalled();
+    });
+
+    test('should add a new PDF page when vertical position exceeds 700', async () => {
+      mockPdfDoc.y = 720;
+
+      mockDb.get.mockImplementation((query, params, callback) => {
+        callback(null, { id: 1, name: 'Long Client' });
+      });
+
+      mockDb.all.mockImplementation((query, params, callback) => {
+        callback(null, [
+          { date: '2024-01-01', hours: 1.0, description: 'Overflow entry', created_at: '2024-01-01' }
+        ]);
+      });
+
+      const response = await request(app).get('/api/reports/export/pdf/1');
+
+      expect(response.status).toBe(200);
+      expect(mockPdfDoc.addPage).toHaveBeenCalledTimes(1);
+      expect(mockPdfDoc.end).toHaveBeenCalled();
+    });
+
     test('should handle database error when fetching work entries for PDF', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(null, { id: 1, name: 'Test Client' });
