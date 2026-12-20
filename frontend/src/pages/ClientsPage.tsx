@@ -14,6 +14,7 @@ import {
   Dialog,
   DialogTitle,
   DialogContent,
+  DialogContentText,
   DialogActions,
   TextField,
   Alert,
@@ -34,6 +35,7 @@ import { type Client } from '../types/api';
 const ClientsPage: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<Client | 'all' | null>(null);
   const [formData, setFormData] = useState({ name: '', description: '', department: '', email: '' });
   const [error, setError] = useState('');
 
@@ -155,15 +157,20 @@ const ClientsPage: React.FC = () => {
   };
 
   const handleArchive = (client: Client) => {
-    if (window.confirm(`Archive "${client.name}"? Existing projects and work entries will be preserved, but the client cannot be selected for new entries or projects.`)) {
-      archiveMutation.mutate(client.id);
-    }
+    setArchiveTarget(client);
   };
 
   const handleArchiveAll = () => {
-    if (window.confirm('Archive all active clients for every user? Existing projects and work entries will be preserved, but these clients cannot be selected for new entries or projects.')) {
+    setArchiveTarget('all');
+  };
+
+  const handleConfirmArchive = () => {
+    if (archiveTarget === 'all') {
       archiveAllMutation.mutate();
+    } else if (archiveTarget) {
+      archiveMutation.mutate(archiveTarget.id);
     }
+    setArchiveTarget(null);
   };
 
   const handleRestore = (client: Client) => {
@@ -172,8 +179,8 @@ const ClientsPage: React.FC = () => {
 
   if (isLoading) {
     return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
-        <CircularProgress />
+      <Box role="status" display="flex" justifyContent="center" alignItems="center" minHeight="400px">
+        <CircularProgress aria-label="Loading clients" />
       </Box>
     );
   }
@@ -181,7 +188,7 @@ const ClientsPage: React.FC = () => {
   return (
     <Box>
       <Box display="flex" flexWrap="wrap" gap={2} justifyContent="space-between" alignItems="center" mb={3}>
-        <Typography variant="h4">Clients</Typography>
+        <Typography variant="h4" component="h2">Clients</Typography>
         <Box display="flex" gap={2}>
           {activeClientCount > 0 && (
             <Button
@@ -207,7 +214,7 @@ const ClientsPage: React.FC = () => {
       )}
 
       <Paper>
-        <TableContainer>
+        <TableContainer tabIndex={0}>
           <Table>
             <TableHead>
               <TableRow>
@@ -225,7 +232,7 @@ const ClientsPage: React.FC = () => {
                   <TableRow key={client.id}>
                     <TableCell>
                       <Box display="flex" alignItems="center" gap={1}>
-                        <Typography variant="subtitle1" fontWeight="medium">
+                        <Typography variant="subtitle1" component="span" fontWeight="medium">
                           {client.name}
                         </Typography>
                         {client.archived_at && <Chip label="Archived" color="default" size="small" />}
@@ -265,6 +272,7 @@ const ClientsPage: React.FC = () => {
                     </TableCell>
                     <TableCell align="right">
                       <IconButton
+                        aria-label="Edit client"
                         onClick={() => handleOpen(client)}
                         color="primary"
                         size="small"
@@ -316,7 +324,6 @@ const ClientsPage: React.FC = () => {
         <form onSubmit={handleSubmit}>
           <DialogContent>
             <TextField
-              autoFocus
               margin="dense"
               label="Client Name"
               fullWidth
@@ -363,13 +370,39 @@ const ClientsPage: React.FC = () => {
               disabled={createMutation.isPending || updateMutation.isPending}
             >
               {createMutation.isPending || updateMutation.isPending ? (
-                <CircularProgress size={24} />
+                <CircularProgress size={24} aria-label="Saving client" />
               ) : (
                 editingClient ? 'Update' : 'Create'
               )}
             </Button>
           </DialogActions>
         </form>
+      </Dialog>
+
+      <Dialog
+        open={archiveTarget !== null}
+        onClose={() => setArchiveTarget(null)}
+        aria-labelledby="archive-client-dialog-title"
+        aria-describedby="archive-client-dialog-description"
+      >
+        <DialogTitle id="archive-client-dialog-title">
+          {archiveTarget === 'all' ? 'Archive All Clients' : 'Archive Client'}
+        </DialogTitle>
+        <DialogContent>
+          <DialogContentText id="archive-client-dialog-description">
+            {archiveTarget === 'all'
+              ? 'Archive all active clients for every user? Existing projects and work entries will be preserved, but these clients cannot be selected for new entries or projects.'
+              : archiveTarget
+                ? `Archive "${archiveTarget.name}"? Existing projects and work entries will be preserved, but the client cannot be selected for new entries or projects.`
+                : ''}
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setArchiveTarget(null)}>Cancel</Button>
+          <Button onClick={handleConfirmArchive} color="warning" variant="contained">
+            Archive
+          </Button>
+        </DialogActions>
       </Dialog>
     </Box>
   );

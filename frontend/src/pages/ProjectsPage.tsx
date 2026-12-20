@@ -14,6 +14,7 @@ import {
   Dialog,
   DialogTitle,
   DialogContent,
+  DialogContentText,
   DialogActions,
   TextField,
   Alert,
@@ -68,6 +69,7 @@ const errorMessage = (err: unknown, fallback: string) => {
 const ProjectsPage: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
   const [startDateEdited, setStartDateEdited] = useState(false);
   const [formData, setFormData] = useState<ProjectFormData>(emptyForm);
   const [error, setError] = useState('');
@@ -158,17 +160,21 @@ const ProjectsPage: React.FC = () => {
   };
 
   const handleDelete = (project: Project) => {
-    if (window.confirm(`Are you sure you want to delete "${project.name}"?`)) {
-      deleteMutation.mutate(project.id, {
-        onError: (err: unknown) => setError(errorMessage(err, 'Failed to delete project')),
-      });
-    }
+    setProjectToDelete(project);
+  };
+
+  const handleConfirmDelete = () => {
+    if (!projectToDelete) return;
+    deleteMutation.mutate(projectToDelete.id, {
+      onError: (err: unknown) => setError(errorMessage(err, 'Failed to delete project')),
+    });
+    setProjectToDelete(null);
   };
 
   if (projectsLoading || clientsLoading) {
     return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
-        <CircularProgress />
+      <Box role="status" display="flex" justifyContent="center" alignItems="center" minHeight="400px">
+        <CircularProgress aria-label="Loading projects" />
       </Box>
     );
   }
@@ -177,7 +183,7 @@ const ProjectsPage: React.FC = () => {
     <LocalizationProvider dateAdapter={AdapterDateFns}>
       <Box>
         <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-          <Typography variant="h4">Projects</Typography>
+          <Typography variant="h4" component="h2">Projects</Typography>
           <Button
             variant="contained"
             startIcon={<AddIcon />}
@@ -200,7 +206,7 @@ const ProjectsPage: React.FC = () => {
           </Alert>
         ) : (
           <Paper>
-            <TableContainer>
+            <TableContainer tabIndex={0}>
               <Table>
                 <TableHead>
                   <TableRow>
@@ -219,7 +225,7 @@ const ProjectsPage: React.FC = () => {
                       return (
                         <TableRow key={project.id}>
                           <TableCell>
-                            <Typography variant="subtitle1" fontWeight="medium">
+                            <Typography variant="subtitle1" component="span" fontWeight="medium">
                               {project.name}
                             </Typography>
                           </TableCell>
@@ -285,7 +291,6 @@ const ProjectsPage: React.FC = () => {
               )}
 
               <TextField
-                autoFocus
                 margin="dense"
                 label="Project Name"
                 fullWidth
@@ -372,10 +377,30 @@ const ProjectsPage: React.FC = () => {
                 Cancel
               </Button>
               <Button type="submit" variant="contained" disabled={isSaving}>
-                {isSaving ? <CircularProgress size={24} /> : editingProject ? 'Update' : 'Create'}
+                {isSaving ? <CircularProgress size={24} aria-label="Saving project" /> : editingProject ? 'Update' : 'Create'}
               </Button>
             </DialogActions>
           </form>
+        </Dialog>
+
+        <Dialog
+          open={projectToDelete !== null}
+          onClose={() => setProjectToDelete(null)}
+          aria-labelledby="delete-project-dialog-title"
+          aria-describedby="delete-project-dialog-description"
+        >
+          <DialogTitle id="delete-project-dialog-title">Delete Project</DialogTitle>
+          <DialogContent>
+            <DialogContentText id="delete-project-dialog-description">
+              {projectToDelete ? `Are you sure you want to delete "${projectToDelete.name}"?` : ''}
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setProjectToDelete(null)}>Cancel</Button>
+            <Button onClick={handleConfirmDelete} color="error" variant="contained">
+              Delete
+            </Button>
+          </DialogActions>
         </Dialog>
       </Box>
     </LocalizationProvider>

@@ -54,8 +54,6 @@ const deleteButtons = () => screen.getAllByRole('button', { name: 'Delete work e
 const categorizeButtons = () => screen.getAllByRole('button', { name: 'Categorize work entry' });
 
 describe('WorkEntriesPage', () => {
-  let confirm: ReturnType<typeof vi.spyOn>;
-
   beforeEach(() => {
     api.getClients.mockReset().mockResolvedValue({ clients: [acme, globex] });
     api.getWorkEntries.mockReset().mockResolvedValue({ workEntries: [entry, archivedEntry] });
@@ -69,7 +67,6 @@ describe('WorkEntriesPage', () => {
       source: 'llm',
       keptExisting: false,
     });
-    confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
   afterEach(() => {
@@ -280,16 +277,20 @@ describe('WorkEntriesPage', () => {
 
     await user.click(deleteButtons()[0]);
 
-    expect(confirm).toHaveBeenCalledWith('Are you sure you want to delete this 3 hour entry for Acme Corp?');
+    expect(
+      within(dialog()).getByText('Are you sure you want to delete this 3 hour entry for Acme Corp?'),
+    ).toBeInTheDocument();
+    await user.click(within(dialog()).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(api.deleteWorkEntry).toHaveBeenCalledWith(20));
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['workEntries'] }));
   });
 
   it('does not delete when confirmation is declined', async () => {
-    confirm.mockReturnValue(false);
     const { user } = await renderPage();
 
     await user.click(deleteButtons()[0]);
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     expect(api.deleteWorkEntry).not.toHaveBeenCalled();
   });
@@ -302,6 +303,8 @@ describe('WorkEntriesPage', () => {
     const { user } = await renderPage();
 
     await user.click(deleteButtons()[0]);
+    await user.click(within(dialog()).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     expect(await screen.findByText(message)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /close/i }));

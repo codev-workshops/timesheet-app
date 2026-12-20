@@ -93,15 +93,15 @@ const ReportsPage: React.FC = () => {
 
   if (clientsLoading) {
     return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
-        <CircularProgress />
+      <Box role="status" display="flex" justifyContent="center" alignItems="center" minHeight="400px">
+        <CircularProgress aria-label="Loading clients" />
       </Box>
     );
   }
 
   return (
     <Box>
-      <Typography variant="h4" gutterBottom>
+      <Typography variant="h4" component="h2" gutterBottom>
         Reports
       </Typography>
 
@@ -126,8 +126,10 @@ const ReportsPage: React.FC = () => {
             <Grid container spacing={3} alignItems="center">
               <Grid size={{ xs: 12, md: 6 }}>
                 <FormControl fullWidth>
-                  <InputLabel>Select Client</InputLabel>
+                  <InputLabel id="report-client-select-label">Select Client</InputLabel>
                   <Select
+                    labelId="report-client-select-label"
+                    id="report-client-select"
                     value={selectedClientId}
                     onChange={(e) => setSelectedClientId(Number(e.target.value))}
                     label="Select Client"
@@ -144,24 +146,30 @@ const ReportsPage: React.FC = () => {
               <Grid size={{ xs: 12, md: 6 }}>
                 <Box display="flex" gap={2}>
                   <Tooltip title="Export as CSV">
-                    <IconButton
-                      onClick={handleExportCsv}
-                      disabled={!selectedClientId || reportLoading}
-                      color="primary"
-                      size="large"
-                    >
-                      <CsvIcon />
-                    </IconButton>
+                    <span>
+                      <IconButton
+                        aria-label="Export as CSV"
+                        onClick={handleExportCsv}
+                        disabled={!selectedClientId || reportLoading}
+                        color="primary"
+                        size="large"
+                      >
+                        <CsvIcon />
+                      </IconButton>
+                    </span>
                   </Tooltip>
                   <Tooltip title="Export as PDF">
-                    <IconButton
-                      onClick={handleExportPdf}
-                      disabled={!selectedClientId || reportLoading}
-                      color="error"
-                      size="large"
-                    >
-                      <PdfIcon />
-                    </IconButton>
+                    <span>
+                      <IconButton
+                        aria-label="Export as PDF"
+                        onClick={handleExportPdf}
+                        disabled={!selectedClientId || reportLoading}
+                        color="error"
+                        size="large"
+                      >
+                        <PdfIcon />
+                      </IconButton>
+                    </span>
                   </Tooltip>
                 </Box>
               </Grid>
@@ -169,8 +177,8 @@ const ReportsPage: React.FC = () => {
           </Paper>
 
           {selectedClient && reportLoading && (
-            <Box display="flex" justifyContent="center" alignItems="center" minHeight="200px">
-              <CircularProgress />
+            <Box role="status" display="flex" justifyContent="center" alignItems="center" minHeight="200px">
+              <CircularProgress aria-label="Loading report" />
             </Box>
           )}
 
@@ -216,7 +224,7 @@ const ReportsPage: React.FC = () => {
               </Grid>
 
               <Paper>
-                <TableContainer>
+                <TableContainer tabIndex={0}>
                   <Table>
                     <TableHead>
                       <TableRow>

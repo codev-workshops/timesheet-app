@@ -72,7 +72,6 @@ const LoginPage: React.FC = () => {
             label="Email Address"
             name="email"
             autoComplete="email"
-            autoFocus
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             disabled={isLoading}
@@ -84,7 +83,7 @@ const LoginPage: React.FC = () => {
             sx={{ mt: 2, mb: 1 }}
             disabled={isLoading || !email}
           >
-            {isLoading ? <CircularProgress size={24} /> : 'Log In'}
+            {isLoading ? <CircularProgress size={24} aria-label="Logging in" /> : 'Log In'}
           </Button>
         </Box>
       </Paper>

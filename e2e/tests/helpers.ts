@@ -44,7 +44,7 @@ export async function loginViaUi(page: Page, email: string): Promise<void> {
 export async function openWorkEntries(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Work Entries' }).click();
   await expect(page).toHaveURL(/\/work-entries$/);
-  await expect(page.getByRole('heading', { name: 'Work Entries', level: 4 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Work Entries', level: 2 })).toBeVisible();
 }
 
 /** Attach a full-page screenshot to the test report (evidence for key moments). */

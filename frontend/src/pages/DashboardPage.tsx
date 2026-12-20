@@ -54,14 +54,14 @@ const DashboardPage: React.FC = () => {
       title: 'Total Hours',
       value: totalHours.toFixed(2),
       icon: <AssessmentIcon />,
-      color: '#f57c00',
+      color: '#c65100',
       action: () => navigate('/reports'),
     },
   ];
 
   return (
     <Box>
-      <Typography variant="h4" gutterBottom>
+      <Typography variant="h4" component="h2" gutterBottom>
         Dashboard
       </Typography>
 
@@ -76,13 +76,19 @@ const DashboardPage: React.FC = () => {
                 '&:hover': {
                   transform: 'translateY(-4px)',
                 },
+                '@media (prefers-reduced-motion: reduce)': {
+                  transition: 'none',
+                  '&:hover': {
+                    transform: 'none',
+                  },
+                },
               }}
               onClick={stat.action}
             >
               <CardContent>
                 <Box display="flex" alignItems="center" justifyContent="space-between" gap={3}>
                   <Box>
-                    <Typography color="textSecondary" gutterBottom variant="h6">
+                    <Typography color="textSecondary" gutterBottom variant="h6" component="h3">
                       {stat.title}
                     </Typography>
                     <Typography variant="h4" component="div">
@@ -112,7 +118,7 @@ const DashboardPage: React.FC = () => {
         <Grid item xs={12} md={8}>
           <Paper sx={{ p: 3 }}>
             <Box display="flex" justifyContent="space-between" alignItems="center" mb={2} gap={3}>
-              <Typography variant="h6">Recent Work Entries</Typography>
+              <Typography variant="h6" component="h3">Recent Work Entries</Typography>
               <Button
                 variant="outlined"
                 startIcon={<AddIcon />}
@@ -125,7 +131,7 @@ const DashboardPage: React.FC = () => {
             {recentEntries.length > 0 ? (
               recentEntries.map((entry: { id: number; client_name: string; hours: number; date: string; description?: string }) => (
                 <Box key={entry.id} sx={{ mb: 2, pb: 2, borderBottom: '1px solid #eee' }}>
-                  <Typography variant="subtitle1">{entry.client_name}</Typography>
+                  <Typography variant="subtitle1" component="div">{entry.client_name}</Typography>
                   <Typography variant="body2" color="text.secondary">
                     {entry.hours} hours - {entry.date}
                   </Typography>
@@ -145,7 +151,7 @@ const DashboardPage: React.FC = () => {
         {/* @ts-expect-error - MUI Grid item prop type issue */}
         <Grid item xs={12} md={4}>
           <Paper sx={{ p: 3 }}>
-            <Typography variant="h6" mb={2}>
+            <Typography variant="h6" component="h3" mb={2}>
               Quick Actions
             </Typography>
             <Box display="flex" flexDirection="column" gap={2}>

@@ -51,15 +51,12 @@ const chooseOption = async (user: User, label: string, option: RegExp) => {
 const setDate = (value: string) => fireEvent.change(field(/start date/i), { target: { value } });
 
 describe('ProjectsPage', () => {
-  let confirm: ReturnType<typeof vi.spyOn>;
-
   beforeEach(() => {
     api.getClients.mockReset().mockResolvedValue({ clients: [acme, globex] });
     api.getProjects.mockReset().mockResolvedValue({ projects: [website, migration] });
     api.createProject.mockReset().mockResolvedValue({ message: 'ok', project: website });
     api.updateProject.mockReset().mockResolvedValue({ message: 'ok', project: website });
     api.deleteProject.mockReset().mockResolvedValue({ message: 'ok' });
-    confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
   afterEach(() => {
@@ -268,15 +265,17 @@ describe('ProjectsPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Delete Website' }));
 
-    expect(confirm).toHaveBeenCalledWith('Are you sure you want to delete "Website"?');
+    expect(within(dialog()).getByText('Are you sure you want to delete "Website"?')).toBeInTheDocument();
+    await user.click(within(dialog()).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(api.deleteProject).toHaveBeenCalledWith(10));
   });
 
   it('does not delete when confirmation is declined', async () => {
-    confirm.mockReturnValue(false);
     const { user } = await renderPage();
 
     await user.click(screen.getByRole('button', { name: 'Delete Website' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     expect(api.deleteProject).not.toHaveBeenCalled();
   });
@@ -286,6 +285,8 @@ describe('ProjectsPage', () => {
     const { user } = await renderPage();
 
     await user.click(screen.getByRole('button', { name: 'Delete Website' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     expect(await screen.findByText('Project has work entries')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /close/i }));
