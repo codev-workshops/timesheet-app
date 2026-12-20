@@ -252,4 +252,49 @@ test.describe('Accessibility (axe-core)', () => {
       }
     }
   });
+
+  test('Mobile drawer focus works under prefers-reduced-motion and AppBar fits at 320px', async ({ page }) => {
+    const id = uniqueId();
+    const email = `very-long-a11y-audit-${id}@example.com`;
+    await loginViaUi(page, email);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto('/dashboard');
+    await settle(page);
+
+    const hamburger = page.getByRole('button', { name: 'open drawer' });
+    await hamburger.focus();
+    await page.keyboard.press('Enter');
+    const drawerPaper = page.locator('.MuiDrawer-modal .MuiDrawer-paper');
+    await expect(drawerPaper).toBeVisible();
+
+    // Focus must move inside the modal drawer immediately even under reduced motion
+    await expect.poll(async () =>
+      page.evaluate(() => {
+        const active = document.activeElement;
+        const modal = document.querySelector('.MuiDrawer-modal');
+        return Boolean(active && modal && modal.contains(active));
+      }),
+    ).toBe(true);
+
+    // Escape closes the drawer and restores focus to the hamburger button
+    await page.keyboard.press('Escape');
+    await expect(drawerPaper).toBeHidden();
+    await expect(hamburger).toBeFocused();
+
+    // Selecting a destination navigates and closes the mobile drawer
+    await page.keyboard.press('Enter');
+    await expect(drawerPaper).toBeVisible();
+    await drawerPaper.getByRole('button', { name: 'Clients' }).click();
+    await expect(page).toHaveURL(/\/clients$/);
+    await expect(drawerPaper).toBeHidden();
+
+    // At 320px with a long email, Logout remains completely inside the viewport
+    await page.setViewportSize({ width: 320, height: 568 });
+    const logoutBox = await page.getByRole('button', { name: 'Logout' }).boundingBox();
+    expect(logoutBox).not.toBeNull();
+    expect(logoutBox!.x).toBeGreaterThanOrEqual(0);
+    expect(logoutBox!.x + logoutBox!.width).toBeLessThanOrEqual(320);
+  });
 });
