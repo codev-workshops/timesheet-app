@@ -462,10 +462,11 @@ const WorkEntriesPage: React.FC = () => {
           open={entryToDelete !== null}
           onClose={() => setEntryToDelete(null)}
           aria-labelledby="delete-work-entry-dialog-title"
+          aria-describedby="delete-work-entry-dialog-description"
         >
           <DialogTitle id="delete-work-entry-dialog-title">Delete Work Entry</DialogTitle>
           <DialogContent>
-            <DialogContentText>
+            <DialogContentText id="delete-work-entry-dialog-description">
               {entryToDelete
                 ? `Are you sure you want to delete this ${entryToDelete.hours} hour entry for ${entryToDelete.client_name}?`
                 : ''}

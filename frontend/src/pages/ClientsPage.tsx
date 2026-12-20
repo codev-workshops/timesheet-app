@@ -383,12 +383,13 @@ const ClientsPage: React.FC = () => {
         open={archiveTarget !== null}
         onClose={() => setArchiveTarget(null)}
         aria-labelledby="archive-client-dialog-title"
+        aria-describedby="archive-client-dialog-description"
       >
         <DialogTitle id="archive-client-dialog-title">
           {archiveTarget === 'all' ? 'Archive All Clients' : 'Archive Client'}
         </DialogTitle>
         <DialogContent>
-          <DialogContentText>
+          <DialogContentText id="archive-client-dialog-description">
             {archiveTarget === 'all'
               ? 'Archive all active clients for every user? Existing projects and work entries will be preserved, but these clients cannot be selected for new entries or projects.'
               : archiveTarget

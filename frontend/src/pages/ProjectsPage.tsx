@@ -387,10 +387,11 @@ const ProjectsPage: React.FC = () => {
           open={projectToDelete !== null}
           onClose={() => setProjectToDelete(null)}
           aria-labelledby="delete-project-dialog-title"
+          aria-describedby="delete-project-dialog-description"
         >
           <DialogTitle id="delete-project-dialog-title">Delete Project</DialogTitle>
           <DialogContent>
-            <DialogContentText>
+            <DialogContentText id="delete-project-dialog-description">
               {projectToDelete ? `Are you sure you want to delete "${projectToDelete.name}"?` : ''}
             </DialogContentText>
           </DialogContent>
