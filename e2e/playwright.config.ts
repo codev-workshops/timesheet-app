@@ -70,6 +70,10 @@ export default defineConfig({
       url: 'http://localhost:3001/health',
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
+      env: {
+        RATE_LIMIT_MAX: process.env.RATE_LIMIT_MAX ?? '1000',
+        LOGIN_RATE_LIMIT_MAX: process.env.LOGIN_RATE_LIMIT_MAX ?? '100',
+      },
     },
     {
       command: 'npm run dev -- --port 5173 --strictPort',
