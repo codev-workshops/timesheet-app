@@ -14,6 +14,7 @@ import {
   Dialog,
   DialogTitle,
   DialogContent,
+  DialogContentText,
   DialogActions,
   TextField,
   Alert,
@@ -42,6 +43,7 @@ import { type WorkEntry } from '../types/api';
 const WorkEntriesPage: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<WorkEntry | null>(null);
+  const [entryToDelete, setEntryToDelete] = useState<WorkEntry | null>(null);
   const [dateEdited, setDateEdited] = useState(false);
   const [formData, setFormData] = useState<{
     clientId: number;
@@ -209,15 +211,19 @@ const WorkEntriesPage: React.FC = () => {
   };
 
   const handleDelete = (entry: WorkEntry) => {
-    if (window.confirm(`Are you sure you want to delete this ${entry.hours} hour entry for ${entry.client_name}?`)) {
-      deleteMutation.mutate(entry.id);
-    }
+    setEntryToDelete(entry);
+  };
+
+  const handleConfirmDelete = () => {
+    if (!entryToDelete) return;
+    deleteMutation.mutate(entryToDelete.id);
+    setEntryToDelete(null);
   };
 
   if (entriesLoading || clientsLoading) {
     return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
-        <CircularProgress />
+      <Box role="status" display="flex" justifyContent="center" alignItems="center" minHeight="400px">
+        <CircularProgress aria-label="Loading work entries" />
       </Box>
     );
   }
@@ -226,7 +232,7 @@ const WorkEntriesPage: React.FC = () => {
     <LocalizationProvider dateAdapter={AdapterDateFns}>
       <Box>
         <Box display="flex" flexWrap="wrap" gap={2} justifyContent="space-between" alignItems="center" mb={3}>
-          <Typography variant="h4">Work Entries</Typography>
+          <Typography variant="h4" component="h2">Work Entries</Typography>
           <Button
             variant="contained"
             startIcon={<AddIcon />}
@@ -260,7 +266,7 @@ const WorkEntriesPage: React.FC = () => {
           </Paper>
         ) : (
           <Paper>
-            <TableContainer>
+            <TableContainer tabIndex={0}>
               <Table>
                 <TableHead>
                   <TableRow>
@@ -276,7 +282,7 @@ const WorkEntriesPage: React.FC = () => {
                     workEntries.map((entry: WorkEntry) => (
                       <TableRow key={entry.id}>
                         <TableCell>
-                          <Typography variant="subtitle1" fontWeight="medium">
+                          <Typography variant="subtitle1" component="span" fontWeight="medium">
                             {entry.client_name}
                           </Typography>
                         </TableCell>
@@ -443,13 +449,34 @@ const WorkEntriesPage: React.FC = () => {
                 disabled={createMutation.isPending || updateMutation.isPending}
               >
                 {createMutation.isPending || updateMutation.isPending ? (
-                  <CircularProgress size={24} />
+                  <CircularProgress size={24} aria-label="Saving work entry" />
                 ) : (
                   editingEntry ? 'Update' : 'Create'
                 )}
               </Button>
             </DialogActions>
           </form>
+        </Dialog>
+
+        <Dialog
+          open={entryToDelete !== null}
+          onClose={() => setEntryToDelete(null)}
+          aria-labelledby="delete-work-entry-dialog-title"
+        >
+          <DialogTitle id="delete-work-entry-dialog-title">Delete Work Entry</DialogTitle>
+          <DialogContent>
+            <DialogContentText>
+              {entryToDelete
+                ? `Are you sure you want to delete this ${entryToDelete.hours} hour entry for ${entryToDelete.client_name}?`
+                : ''}
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setEntryToDelete(null)}>Cancel</Button>
+            <Button onClick={handleConfirmDelete} color="error" variant="contained">
+              Delete
+            </Button>
+          </DialogActions>
         </Dialog>
       </Box>
     </LocalizationProvider>

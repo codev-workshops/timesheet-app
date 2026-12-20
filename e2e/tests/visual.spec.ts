@@ -98,7 +98,7 @@ async function settle(page: Page): Promise<void> {
 /** Open an authenticated route and wait for its page heading. */
 async function openPage(page: Page, path: string, heading: string): Promise<void> {
   await page.goto(path);
-  await expect(page.getByRole('heading', { name: heading, level: 4 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: heading, level: 2 })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`${path}$`));
   await expect(page.getByRole('banner').getByText(EMAIL)).toBeVisible();
   await settle(page);

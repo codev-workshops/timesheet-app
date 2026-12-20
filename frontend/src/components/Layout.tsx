@@ -77,6 +77,37 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
   return (
     <Box sx={{ display: 'flex' }}>
       <CssBaseline />
+      <Box
+        component="a"
+        href="#main-content"
+        sx={{
+          position: 'absolute',
+          left: '-9999px',
+          top: 'auto',
+          width: '1px',
+          height: '1px',
+          overflow: 'hidden',
+          '&:focus': {
+            position: 'fixed',
+            left: 16,
+            top: 16,
+            width: 'auto',
+            height: 'auto',
+            overflow: 'visible',
+            zIndex: (theme) => theme.zIndex.modal + 1,
+            bgcolor: 'background.paper',
+            color: 'primary.main',
+            px: 2,
+            py: 1,
+            borderRadius: 1,
+            boxShadow: 3,
+            textDecoration: 'none',
+            fontWeight: 600,
+          },
+        }}
+      >
+        Skip to content
+      </Box>
       <AppBar
         position="fixed"
         sx={{
@@ -94,12 +125,12 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
           >
             <MenuIcon />
           </IconButton>
-          <Typography variant="h6" noWrap component="div" sx={{ flexGrow: 1 }}>
+          <Typography variant="h6" noWrap component="h1" sx={{ flexGrow: 1 }}>
             {menuItems.find(item => item.path === location.pathname)?.text || 'Time Tracker'}
           </Typography>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             <Typography variant="body2">{user?.email}</Typography>
-            <Avatar sx={{ width: 32, height: 32 }}>
+            <Avatar aria-hidden="true" sx={{ width: 32, height: 32 }}>
               {user?.email?.charAt(0).toUpperCase()}
             </Avatar>
             <Button
@@ -116,7 +147,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       <Box
         component="nav"
         sx={{ width: { sm: drawerWidth }, flexShrink: { sm: 0 } }}
-        aria-label="mailbox folders"
+        aria-label="Main navigation"
       >
         <Drawer
           variant="temporary"
@@ -124,6 +155,11 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
           onClose={handleDrawerToggle}
           ModalProps={{
             keepMounted: true,
+          }}
+          slotProps={{
+            paper: {
+              'aria-label': 'Main navigation',
+            },
           }}
           sx={{
             display: { xs: 'block', sm: 'none' },
@@ -145,6 +181,8 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       </Box>
       <Box
         component="main"
+        id="main-content"
+        tabIndex={-1}
         sx={{
           flexGrow: 1,
           minWidth: 0,

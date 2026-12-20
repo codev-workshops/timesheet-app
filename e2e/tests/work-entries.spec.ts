@@ -77,12 +77,11 @@ test.describe('Work entries', () => {
     await test.step('delete the work entry', async () => {
       const row = page.getByRole('row').filter({ hasText: updatedDescription });
 
-      page.once('dialog', async (confirmDialog) => {
-        expect(confirmDialog.type()).toBe('confirm');
-        expect(confirmDialog.message()).toContain(`6 hour entry for ${clientName}`);
-        await confirmDialog.accept();
-      });
       await row.getByRole('button', { name: 'Delete work entry' }).click();
+      const confirmDialog = page.getByRole('dialog');
+      await expect(confirmDialog).toContainText(`6 hour entry for ${clientName}`);
+      await confirmDialog.getByRole('button', { name: 'Delete' }).click();
+      await expect(confirmDialog).toBeHidden();
 
       await expect(row).toHaveCount(0);
       await expect(page.getByText('No work entries found.')).toBeVisible();
@@ -95,7 +94,7 @@ test.describe('Work entries', () => {
       );
       await page.reload();
       expect((await entriesResponse).ok()).toBe(true);
-      await expect(page.getByRole('heading', { name: 'Work Entries', level: 4 })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Work Entries', level: 2 })).toBeVisible();
       await expect(page.getByText('No work entries found.')).toBeVisible();
       await expect(page.getByText(updatedDescription)).toBeHidden();
     });

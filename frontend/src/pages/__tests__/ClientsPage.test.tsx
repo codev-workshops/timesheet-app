@@ -31,14 +31,11 @@ const field = (label: RegExp) => within(dialog()).getByLabelText(label);
 const editButton = (row: number) => screen.getAllByTestId('EditIcon')[row].closest('button') as HTMLButtonElement;
 
 describe('ClientsPage', () => {
-  let confirm: ReturnType<typeof vi.spyOn>;
-
   beforeEach(() => {
     api.getClients.mockReset().mockResolvedValue({ clients: [acme, bare, archived] });
     for (const method of [api.createClient, api.updateClient, api.archiveClient, api.archiveAllClients, api.restoreClient]) {
       method.mockReset().mockResolvedValue({});
     }
-    confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
   afterEach(() => {
@@ -204,16 +201,21 @@ describe('ClientsPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Archive Acme Corp' }));
 
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Archive "Acme Corp"?'));
+    expect(within(dialog()).getByText(/Archive "Acme Corp"\?/)).toBeInTheDocument();
+    await user.click(within(dialog()).getByRole('button', { name: 'Archive' }));
     await waitFor(() => expect(api.archiveClient).toHaveBeenCalledWith(1));
   });
 
   it('does not archive when confirmation is declined', async () => {
-    confirm.mockReturnValue(false);
     const { user } = await renderPage();
 
     await user.click(screen.getByRole('button', { name: 'Archive Acme Corp' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
     await user.click(screen.getByRole('button', { name: 'Archive All' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     expect(api.archiveClient).not.toHaveBeenCalled();
     expect(api.archiveAllClients).not.toHaveBeenCalled();
@@ -227,6 +229,8 @@ describe('ClientsPage', () => {
     const { user } = await renderPage();
 
     await user.click(screen.getByRole('button', { name: 'Archive Acme Corp' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Archive' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     expect(await screen.findByText(message)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /close/i }));
@@ -239,6 +243,7 @@ describe('ClientsPage', () => {
     const { user } = await renderPage();
 
     await user.click(screen.getByRole('button', { name: 'Archive All' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Archive' }));
 
     expect(await screen.findByRole('button', { name: 'Archiving...' })).toBeDisabled();
     resolveArchive({});
@@ -254,6 +259,7 @@ describe('ClientsPage', () => {
     const { user } = await renderPage();
 
     await user.click(screen.getByRole('button', { name: 'Archive All' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Archive' }));
 
     expect(await screen.findByText(message)).toBeInTheDocument();
   });
