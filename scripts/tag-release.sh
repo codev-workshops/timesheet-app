@@ -89,7 +89,7 @@ if grep -qF "## [${version}]" CHANGELOG.md; then
   exit 1
 fi
 
-prev_tag="$(git tag --merged HEAD --sort=-v:refname | grep -E '^v[0-9]' | head -n 1 || true)"
+prev_tag="$(git -c versionsort.suffix=- tag --merged HEAD --sort=-v:refname | grep -E '^v[0-9]' | head -n 1 || true)"
 
 repo_url=""
 remote="$(git remote get-url origin 2>/dev/null || true)"
