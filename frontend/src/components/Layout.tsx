@@ -57,17 +57,24 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         </Typography>
       </Toolbar>
       <List>
-        {menuItems.map((item) => (
-          <ListItem key={item.text} disablePadding>
-            <ListItemButton
-              selected={location.pathname === item.path}
-              onClick={() => navigate(item.path)}
-            >
-              <ListItemIcon>{item.icon}</ListItemIcon>
-              <ListItemText primary={item.text} />
-            </ListItemButton>
-          </ListItem>
-        ))}
+        {menuItems.map((item) => {
+          const isActive = location.pathname === item.path;
+          return (
+            <ListItem key={item.text} disablePadding>
+              <ListItemButton
+                selected={isActive}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => {
+                  navigate(item.path);
+                  setMobileOpen(false);
+                }}
+              >
+                <ListItemIcon aria-hidden="true">{item.icon}</ListItemIcon>
+                <ListItemText primary={item.text} />
+              </ListItemButton>
+            </ListItem>
+          );
+        })}
       </List>
     </div>
   );
@@ -75,6 +82,32 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
   return (
     <Box sx={{ display: 'flex' }}>
       <CssBaseline />
+      <Box
+        component="a"
+        href="#main-content"
+        sx={{
+          position: 'fixed',
+          left: '-9999px',
+          top: 8,
+          zIndex: (theme) => theme.zIndex.modal + 1,
+          bgcolor: 'background.paper',
+          color: 'primary.main',
+          px: 2,
+          py: 1,
+          borderRadius: 1,
+          boxShadow: 3,
+          fontWeight: 600,
+          textDecoration: 'none',
+          '&:focus': {
+            left: 16,
+            outline: '3px solid',
+            outlineColor: 'primary.main',
+            outlineOffset: '2px',
+          },
+        }}
+      >
+        Skip to main content
+      </Box>
       <AppBar
         position="fixed"
         sx={{
@@ -85,7 +118,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         <Toolbar>
           <IconButton
             color="inherit"
-            aria-label="open drawer"
+            aria-label="Open navigation menu"
             edge="start"
             onClick={handleDrawerToggle}
             sx={{ mr: 2, display: { sm: 'none' } }}
@@ -96,8 +129,10 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
             {menuItems.find(item => item.path === location.pathname)?.text || 'Time Tracker'}
           </Typography>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <Typography variant="body2">{user?.email}</Typography>
-            <Avatar sx={{ width: 32, height: 32 }}>
+            <Typography variant="body2" sx={{ display: { xs: 'none', sm: 'block' } }}>
+              {user?.email}
+            </Typography>
+            <Avatar sx={{ width: 32, height: 32 }} aria-hidden="true">
               {user?.email?.charAt(0).toUpperCase()}
             </Avatar>
             <Button
@@ -114,7 +149,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       <Box
         component="nav"
         sx={{ width: { sm: drawerWidth }, flexShrink: { sm: 0 } }}
-        aria-label="mailbox folders"
+        aria-label="Main navigation"
       >
         <Drawer
           variant="temporary"
@@ -143,10 +178,15 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       </Box>
       <Box
         component="main"
+        id="main-content"
+        tabIndex={-1}
         sx={{
           flexGrow: 1,
           p: 3,
           width: { sm: `calc(100% - ${drawerWidth}px)` },
+          '&:focus': {
+            outline: 'none',
+          },
         }}
       >
         <Toolbar />

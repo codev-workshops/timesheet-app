@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Grid,
   Card,
+  CardActionArea,
   CardContent,
   Typography,
   Box,
@@ -49,21 +50,21 @@ const DashboardPage: React.FC = () => {
       title: 'Total Work Entries',
       value: workEntries.length,
       icon: <AssignmentIcon />,
-      color: '#388e3c',
+      color: '#2e7d32',
       action: () => navigate('/work-entries'),
     },
     {
       title: 'Total Hours',
       value: totalHours.toFixed(2),
       icon: <AssessmentIcon />,
-      color: '#f57c00',
+      color: '#b45309',
       action: () => navigate('/reports'),
     },
   ];
 
   return (
     <Box>
-      <Typography variant="h4" gutterBottom>
+      <Typography variant="h4" component="h1" gutterBottom>
         Dashboard
       </Typography>
 
@@ -73,37 +74,41 @@ const DashboardPage: React.FC = () => {
           <Grid item xs={12} sm={6} md={4} key={index}>
             <Card
               sx={{
-                cursor: 'pointer',
                 transition: 'transform 0.2s',
                 '&:hover': {
                   transform: 'translateY(-4px)',
                 },
               }}
-              onClick={stat.action}
             >
-              <CardContent>
-                <Box display="flex" alignItems="center" justifyContent="space-between" gap={3}>
-                  <Box>
-                    <Typography color="textSecondary" gutterBottom variant="h6">
-                      {stat.title}
-                    </Typography>
-                    <Typography variant="h4" component="div">
-                      {stat.value}
-                    </Typography>
+              <CardActionArea
+                onClick={stat.action}
+                aria-label={`${stat.title}: ${stat.value}`}
+              >
+                <CardContent>
+                  <Box display="flex" alignItems="center" justifyContent="space-between" gap={3}>
+                    <Box>
+                      <Typography color="text.secondary" gutterBottom variant="h6" component="h2">
+                        {stat.title}
+                      </Typography>
+                      <Typography variant="h4" component="div">
+                        {stat.value}
+                      </Typography>
+                    </Box>
+                    <Box
+                      aria-hidden="true"
+                      sx={{
+                        backgroundColor: stat.color,
+                        borderRadius: 1,
+                        p: 1,
+                        color: 'white',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {stat.icon}
+                    </Box>
                   </Box>
-                  <Box
-                    sx={{
-                      backgroundColor: stat.color,
-                      borderRadius: 1,
-                      p: 1,
-                      color: 'white',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {stat.icon}
-                  </Box>
-                </Box>
-              </CardContent>
+                </CardContent>
+              </CardActionArea>
             </Card>
           </Grid>
         ))}
@@ -114,7 +119,7 @@ const DashboardPage: React.FC = () => {
         <Grid item xs={12} md={8}>
           <Paper sx={{ p: 3 }}>
             <Box display="flex" justifyContent="space-between" alignItems="center" mb={2} gap={3}>
-              <Typography variant="h6">Recent Work Entries</Typography>
+              <Typography variant="h6" component="h2">Recent Work Entries</Typography>
               <Button
                 variant="outlined"
                 startIcon={<AddIcon />}
@@ -127,7 +132,7 @@ const DashboardPage: React.FC = () => {
             {recentEntries.length > 0 ? (
               recentEntries.map((entry: { id: number; client_name: string; hours: number; date: string; description?: string }) => (
                 <Box key={entry.id} sx={{ mb: 2, pb: 2, borderBottom: '1px solid #eee' }}>
-                  <Typography variant="subtitle1">{entry.client_name}</Typography>
+                  <Typography variant="subtitle1" component="h3">{entry.client_name}</Typography>
                   <Typography variant="body2" color="text.secondary">
                     {entry.hours} hours - {new Date(entry.date).toLocaleDateString()}
                   </Typography>
@@ -147,7 +152,7 @@ const DashboardPage: React.FC = () => {
         {/* @ts-expect-error - MUI Grid item prop type issue */}
         <Grid item xs={12} md={4}>
           <Paper sx={{ p: 3 }}>
-            <Typography variant="h6" mb={2}>
+            <Typography variant="h6" component="h2" mb={2}>
               Quick Actions
             </Typography>
             <Box display="flex" flexDirection="column" gap={2}>

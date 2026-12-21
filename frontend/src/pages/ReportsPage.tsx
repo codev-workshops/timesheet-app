@@ -93,20 +93,28 @@ const ReportsPage: React.FC = () => {
 
   if (clientsLoading) {
     return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
-        <CircularProgress />
+      <Box
+        role="status"
+        aria-live="polite"
+        aria-label="Loading reports"
+        display="flex"
+        justifyContent="center"
+        alignItems="center"
+        minHeight="400px"
+      >
+        <CircularProgress aria-hidden="true" />
       </Box>
     );
   }
 
   return (
     <Box>
-      <Typography variant="h4" gutterBottom>
+      <Typography variant="h4" component="h1" gutterBottom>
         Reports
       </Typography>
 
       {error && (
-        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>
+        <Alert role="alert" severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>
           {error}
         </Alert>
       )}
@@ -126,8 +134,10 @@ const ReportsPage: React.FC = () => {
             <Grid container spacing={3} alignItems="center">
               <Grid size={{ xs: 12, md: 6 }}>
                 <FormControl fullWidth>
-                  <InputLabel>Select Client</InputLabel>
+                  <InputLabel id="report-client-select-label">Select Client</InputLabel>
                   <Select
+                    labelId="report-client-select-label"
+                    id="report-client-select"
                     value={selectedClientId}
                     onChange={(e) => setSelectedClientId(Number(e.target.value))}
                     label="Select Client"
@@ -144,24 +154,30 @@ const ReportsPage: React.FC = () => {
               <Grid size={{ xs: 12, md: 6 }}>
                 <Box display="flex" gap={2}>
                   <Tooltip title="Export as CSV">
-                    <IconButton
-                      onClick={handleExportCsv}
-                      disabled={!selectedClientId || reportLoading}
-                      color="primary"
-                      size="large"
-                    >
-                      <CsvIcon />
-                    </IconButton>
+                    <span>
+                      <IconButton
+                        onClick={handleExportCsv}
+                        disabled={!selectedClientId || reportLoading}
+                        color="primary"
+                        size="large"
+                        aria-label="Export report as CSV"
+                      >
+                        <CsvIcon aria-hidden="true" />
+                      </IconButton>
+                    </span>
                   </Tooltip>
                   <Tooltip title="Export as PDF">
-                    <IconButton
-                      onClick={handleExportPdf}
-                      disabled={!selectedClientId || reportLoading}
-                      color="error"
-                      size="large"
-                    >
-                      <PdfIcon />
-                    </IconButton>
+                    <span>
+                      <IconButton
+                        onClick={handleExportPdf}
+                        disabled={!selectedClientId || reportLoading}
+                        color="error"
+                        size="large"
+                        aria-label="Export report as PDF"
+                      >
+                        <PdfIcon aria-hidden="true" />
+                      </IconButton>
+                    </span>
                   </Tooltip>
                 </Box>
               </Grid>
@@ -169,18 +185,26 @@ const ReportsPage: React.FC = () => {
           </Paper>
 
           {selectedClient && reportLoading && (
-            <Box display="flex" justifyContent="center" alignItems="center" minHeight="200px">
-              <CircularProgress />
+            <Box
+              role="status"
+              aria-live="polite"
+              aria-label="Loading client report"
+              display="flex"
+              justifyContent="center"
+              alignItems="center"
+              minHeight="200px"
+            >
+              <CircularProgress aria-hidden="true" />
             </Box>
           )}
 
           {selectedClient && report && (
             <>
-                <Grid container spacing={3} sx={{ mb: 3 }}>
-                  <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-                    <Card>
+              <Grid container spacing={3} sx={{ mb: 3 }}>
+                <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                  <Card>
                     <CardContent>
-                      <Typography color="textSecondary" gutterBottom>
+                      <Typography variant="body1" component="h2" color="text.secondary" gutterBottom>
                         Total Hours
                       </Typography>
                       <Typography variant="h4" component="div">
@@ -192,7 +216,7 @@ const ReportsPage: React.FC = () => {
                 <Grid size={{ xs: 12, sm: 6, md: 4 }}>
                   <Card>
                     <CardContent>
-                      <Typography color="textSecondary" gutterBottom>
+                      <Typography variant="body1" component="h2" color="text.secondary" gutterBottom>
                         Total Entries
                       </Typography>
                       <Typography variant="h4" component="div">
@@ -204,7 +228,7 @@ const ReportsPage: React.FC = () => {
                 <Grid size={{ xs: 12, sm: 6, md: 4 }}>
                   <Card>
                     <CardContent>
-                      <Typography color="textSecondary" gutterBottom>
+                      <Typography variant="body1" component="h2" color="text.secondary" gutterBottom>
                         Average Hours per Entry
                       </Typography>
                       <Typography variant="h4" component="div">
@@ -216,7 +240,7 @@ const ReportsPage: React.FC = () => {
               </Grid>
 
               <Paper>
-                <TableContainer>
+                <TableContainer tabIndex={0}>
                   <Table>
                     <TableHead>
                       <TableRow>

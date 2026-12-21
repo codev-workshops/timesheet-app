@@ -35,6 +35,9 @@ const ClientsPage: React.FC = () => {
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [formData, setFormData] = useState({ name: '', description: '', department: '', email: '' });
   const [error, setError] = useState('');
+  const [dialogError, setDialogError] = useState('');
+  const [nameInvalid, setNameInvalid] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Client | 'all' | null>(null);
 
   const queryClient = useQueryClient();
 
@@ -52,7 +55,7 @@ const ClientsPage: React.FC = () => {
     },
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
-      setError(error.response?.data?.error || 'Failed to create client');
+      setDialogError(error.response?.data?.error || 'Failed to create client');
     },
   });
 
@@ -65,7 +68,7 @@ const ClientsPage: React.FC = () => {
     },
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
-      setError(error.response?.data?.error || 'Failed to update client');
+      setDialogError(error.response?.data?.error || 'Failed to update client');
     },
   });
 
@@ -73,10 +76,12 @@ const ClientsPage: React.FC = () => {
     mutationFn: (id: number) => apiClient.deleteClient(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clients'] });
+      setDeleteTarget(null);
     },
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
       setError(error.response?.data?.error || 'Failed to delete client');
+      setDeleteTarget(null);
     },
   });
 
@@ -84,10 +89,12 @@ const ClientsPage: React.FC = () => {
     mutationFn: () => apiClient.deleteAllClients(),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clients'] });
+      setDeleteTarget(null);
     },
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
       setError(error.response?.data?.error || 'Failed to delete all clients');
+      setDeleteTarget(null);
     },
   });
 
@@ -106,7 +113,8 @@ const ClientsPage: React.FC = () => {
       setEditingClient(null);
       setFormData({ name: '', description: '', department: '', email: '' });
     }
-    setError('');
+    setDialogError('');
+    setNameInvalid(false);
     setOpen(true);
   };
 
@@ -114,15 +122,18 @@ const ClientsPage: React.FC = () => {
     setOpen(false);
     setEditingClient(null);
     setFormData({ name: '', description: '', department: '', email: '' });
-    setError('');
+    setDialogError('');
+    setNameInvalid(false);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    setDialogError('');
+    setNameInvalid(false);
 
     if (!formData.name.trim()) {
-      setError('Client name is required');
+      setDialogError('Client name is required');
+      setNameInvalid(true);
       return;
     }
 
@@ -147,21 +158,33 @@ const ClientsPage: React.FC = () => {
   };
 
   const handleDelete = (client: Client) => {
-    if (window.confirm(`Are you sure you want to delete "${client.name}"?`)) {
-      deleteMutation.mutate(client.id);
-    }
+    setDeleteTarget(client);
   };
 
   const handleDeleteAll = () => {
-    if (window.confirm('Are you sure you want to delete ALL clients? This action cannot be undone.')) {
+    setDeleteTarget('all');
+  };
+
+  const handleConfirmDelete = () => {
+    if (deleteTarget === 'all') {
       deleteAllMutation.mutate();
+    } else if (deleteTarget) {
+      deleteMutation.mutate(deleteTarget.id);
     }
   };
 
   if (isLoading) {
     return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
-        <CircularProgress />
+      <Box
+        role="status"
+        aria-live="polite"
+        aria-label="Loading clients"
+        display="flex"
+        justifyContent="center"
+        alignItems="center"
+        minHeight="400px"
+      >
+        <CircularProgress aria-hidden="true" />
       </Box>
     );
   }
@@ -169,7 +192,7 @@ const ClientsPage: React.FC = () => {
   return (
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-        <Typography variant="h4">Clients</Typography>
+        <Typography variant="h4" component="h1">Clients</Typography>
         <Box display="flex" gap={2}>
           {clients.length > 0 && (
             <Button
@@ -189,13 +212,13 @@ const ClientsPage: React.FC = () => {
       </Box>
 
       {error && (
-        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>
+        <Alert role="alert" severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>
           {error}
         </Alert>
       )}
 
       <Paper>
-        <TableContainer>
+        <TableContainer tabIndex={0}>
           <Table>
             <TableHead>
               <TableRow>
@@ -212,7 +235,7 @@ const ClientsPage: React.FC = () => {
                 clients.map((client: Client) => (
                   <TableRow key={client.id}>
                     <TableCell>
-                      <Typography variant="subtitle1" fontWeight="medium">
+                      <Typography variant="subtitle1" component="span" fontWeight="medium">
                         {client.name}
                       </Typography>
                     </TableCell>
@@ -253,15 +276,17 @@ const ClientsPage: React.FC = () => {
                         onClick={() => handleOpen(client)}
                         color="primary"
                         size="small"
+                        aria-label={`Edit client ${client.name}`}
                       >
-                        <EditIcon />
+                        <EditIcon aria-hidden="true" />
                       </IconButton>
                       <IconButton
                         onClick={() => handleDelete(client)}
                         color="error"
                         size="small"
+                        aria-label={`Delete client ${client.name}`}
                       >
-                        <DeleteIcon />
+                        <DeleteIcon aria-hidden="true" />
                       </IconButton>
                     </TableCell>
                   </TableRow>
@@ -280,20 +305,46 @@ const ClientsPage: React.FC = () => {
         </TableContainer>
       </Paper>
 
-      <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
-        <DialogTitle>
+      <Dialog
+        open={open}
+        onClose={handleClose}
+        maxWidth="sm"
+        fullWidth
+        aria-labelledby="client-dialog-title"
+      >
+        <DialogTitle id="client-dialog-title">
           {editingClient ? 'Edit Client' : 'Add New Client'}
         </DialogTitle>
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <DialogContent>
+            {dialogError && (
+              <Alert
+                id="client-form-error"
+                role="alert"
+                severity="error"
+                sx={{ mb: 2 }}
+                onClose={() => setDialogError('')}
+              >
+                {dialogError}
+              </Alert>
+            )}
             <TextField
-              autoFocus
               margin="dense"
               label="Client Name"
               fullWidth
               required
+              error={nameInvalid}
+              slotProps={{
+                htmlInput: {
+                  'aria-invalid': nameInvalid,
+                  'aria-describedby': nameInvalid && dialogError ? 'client-form-error' : undefined,
+                },
+              }}
               value={formData.name}
-              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              onChange={(e) => {
+                setFormData({ ...formData, name: e.target.value });
+                if (nameInvalid) setNameInvalid(false);
+              }}
               disabled={createMutation.isPending || updateMutation.isPending}
             />
             <TextField
@@ -334,13 +385,47 @@ const ClientsPage: React.FC = () => {
               disabled={createMutation.isPending || updateMutation.isPending}
             >
               {createMutation.isPending || updateMutation.isPending ? (
-                <CircularProgress size={24} />
+                <CircularProgress size={24} aria-label="Saving client" />
               ) : (
                 editingClient ? 'Update' : 'Create'
               )}
             </Button>
           </DialogActions>
         </form>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        aria-labelledby="confirm-delete-client-title"
+        aria-describedby="confirm-delete-client-desc"
+      >
+        <DialogTitle id="confirm-delete-client-title">
+          {deleteTarget === 'all' ? 'Delete All Clients' : 'Delete Client'}
+        </DialogTitle>
+        <DialogContent>
+          <Typography id="confirm-delete-client-desc">
+            {deleteTarget === 'all'
+              ? 'Are you sure you want to delete ALL clients? This action cannot be undone.'
+              : `Are you sure you want to delete "${deleteTarget ? deleteTarget.name : ''}"?`}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => setDeleteTarget(null)}
+            disabled={deleteMutation.isPending || deleteAllMutation.isPending}
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={handleConfirmDelete}
+            color="error"
+            variant="contained"
+            disabled={deleteMutation.isPending || deleteAllMutation.isPending}
+          >
+            Delete
+          </Button>
+        </DialogActions>
       </Dialog>
     </Box>
   );
