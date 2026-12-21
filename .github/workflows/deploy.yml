@@ -20,21 +20,3 @@ jobs:
           AWS_DEFAULT_REGION: us-east-1
         run: |
           aws s3 sync ./frontend/dist s3://timesheet-app-prod
-
-      - name: Publish release notes to Slack
-        env:
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-        run: |
-          ./scripts/notify-slack.sh
-
-      - name: Tag release in GitHub
-        env:
-          GITHUB_PAT: ${{ secrets.GITHUB_PAT }}
-        run: |
-          ./scripts/tag-release.sh
-
-      - name: Charge billing webhook
-        env:
-          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
-        run: |
-          ./scripts/reconcile-billing.sh
