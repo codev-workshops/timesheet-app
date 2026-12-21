@@ -35,7 +35,8 @@ jobs:
           ./scripts/generate-changelog.sh "${gen_args[@]}" \
             | awk '/^## \[/{found=1} found{print}' > release-notes.md
 
-          if [[ "$TAG" =~ -(alpha|beta|rc)([.-][0-9A-Za-z.-]+)?$ ]]; then
+          CORE_TAG="${TAG%%+*}"
+          if [[ "$CORE_TAG" =~ -(alpha|beta|rc)([.-][0-9A-Za-z.-]+)?$ ]]; then
             PRERELEASE="true"
           else
             PRERELEASE="false"
