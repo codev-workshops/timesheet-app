@@ -116,26 +116,30 @@ if [ ! -s "$tmp/section.md" ]; then
   exit 1
 fi
 
-if [ -n "$bump_arg" ]; then
-  NEW_VERSION="$version" node -e '
-    const fs = require("fs");
-    const version = process.env.NEW_VERSION;
+NEW_VERSION="$version" BUMP_PKG="${bump_arg:+1}" node -e '
+  const fs = require("fs");
+  const version = process.env.NEW_VERSION;
+  if (process.env.BUMP_PKG) {
     const pkgPath = "backend/package.json";
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
     pkg.version = version;
     fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+  }
 
-    const lockPath = "backend/package-lock.json";
-    if (fs.existsSync(lockPath)) {
-      const lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+  const lockPath = "backend/package-lock.json";
+  if (fs.existsSync(lockPath)) {
+    const lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+    const rootMismatch = lock.version !== version;
+    const pkgMismatch = lock.packages && lock.packages[""] && lock.packages[""].version !== version;
+    if (rootMismatch || pkgMismatch) {
       lock.version = version;
       if (lock.packages && lock.packages[""]) {
         lock.packages[""].version = version;
       }
       fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + "\n");
     }
-  '
-fi
+  }
+'
 
 RELEASE_VERSION="$version" \
 RELEASE_TAG="$tag" \
