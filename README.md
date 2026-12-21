@@ -239,16 +239,35 @@ An LLM result (`source: "llm"`, `keptExisting: false`) always replaces the store
 
 ## Development
 
-### Git Hooks (secrets detection)
+### Git Hooks
 
-A [Husky](https://typicode.github.io/husky/) pre-commit hook scans staged files with [gitleaks](https://github.com/gitleaks/gitleaks) and blocks the commit if it finds a secret. CI runs the same scan in `.github/workflows/secret-scan.yml`.
+[Husky](https://typicode.github.io/husky/) manages two local git hooks:
+
+- **`.husky/pre-commit`** scans staged files with [gitleaks](https://github.com/gitleaks/gitleaks) and blocks the commit if it finds a secret. CI runs the same scan in `.github/workflows/secret-scan.yml`.
+- **`.husky/commit-msg`** validates commit messages with [commitlint](https://commitlint.js.org/) (`commitlint.config.js`, `@commitlint/config-conventional`) to enforce [Conventional Commits](https://www.conventionalcommits.org/).
 
 ```bash
-npm install        # from the repo root; installs Husky and sets core.hooksPath to .husky/_
+npm install        # from the repo root; installs Husky + commitlint and sets core.hooksPath to .husky/_
 gitleaks version   # needs gitleaks v8.20.0+ on your PATH (brew install gitleaks, or a release binary)
 ```
 
-If gitleaks isn't installed, the hook stops the commit and prints install instructions. For a false positive, add the fingerprint the hook prints to `.gitleaksignore`; `git commit --no-verify` skips the hook.
+If gitleaks isn't installed, the pre-commit hook stops the commit and prints install instructions. For a false positive, add the fingerprint the hook prints to `.gitleaksignore`; `git commit --no-verify` skips hooks.
+
+### Releases
+
+Releases use Conventional Commits, `scripts/tag-release.sh`, and `.github/workflows/release.yml`:
+
+1. **Write Conventional Commits** (e.g., `feat(reports): add CSV summary`, `fix(auth): handle expired token`). The `.husky/commit-msg` hook rejects non-conforming messages.
+2. **Prepare the release commit and tag** from a clean `main` branch:
+   ```bash
+   ./scripts/tag-release.sh 1.1.0
+   ```
+   This updates `backend/package.json` (and `backend/package-lock.json`), runs `scripts/generate-changelog.sh` from the latest `v*` tag to `HEAD`, prepends the new `[1.1.0]` section to `CHANGELOG.md` without overwriting existing curated entries, updates the compare links, commits as `chore(release): v1.1.0`, and creates annotated tag `v1.1.0`. You can also bump `backend/package.json` manually and run `./scripts/tag-release.sh` with no arguments.
+3. **Publish the GitHub Release** by pushing the commit and tag:
+   ```bash
+   git push origin main --follow-tags
+   ```
+   Pushing any `v*` tag triggers `.github/workflows/release.yml`, which generates release notes via `scripts/generate-changelog.sh` and creates the GitHub Release. Tags with `-alpha`, `-beta`, or `-rc` suffixes are automatically marked as prereleases.
 
 ### Backend Development
 ```bash
@@ -320,9 +339,6 @@ The Deploy workflow (`.github/workflows/deploy.yml`) reads its credentials from 
 
 - `AWS_ACCESS_KEY_ID`
 - `AWS_SECRET_ACCESS_KEY`
-- `SLACK_BOT_TOKEN`
-- `GITHUB_PAT`
-- `STRIPE_SECRET_KEY`
 
 ### Quick Production Checklist
 - [ ] Set strong `JWT_SECRET` in environment variables
