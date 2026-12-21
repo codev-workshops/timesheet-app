@@ -1,0 +1,225 @@
+{
+  "mode": "before",
+  "timestamp": "2026-12-21T10:52:26.472Z",
+  "standard": "WCAG 2.2 Level AA",
+  "tags": [
+    "wcag2a",
+    "wcag2aa",
+    "wcag21a",
+    "wcag21aa",
+    "wcag22aa"
+  ],
+  "routes": [
+    {
+      "route": "/login",
+      "url": "http://localhost:5173/login",
+      "violationCount": 0,
+      "nodeCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/dashboard",
+      "url": "http://localhost:5173/dashboard",
+      "violationCount": 0,
+      "nodeCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/clients",
+      "url": "http://localhost:5173/clients",
+      "violationCount": 1,
+      "nodeCount": 4,
+      "violations": [
+        {
+          "id": "button-name",
+          "impact": "critical",
+          "description": "Ensure buttons have discernible text",
+          "help": "Buttons must have discernible text",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.13/button-name?application=playwright",
+          "tags": [
+            "cat.name-role-value",
+            "wcag2a",
+            "wcag412",
+            "section508",
+            "section508.22.a",
+            "TTv5",
+            "TT6.a",
+            "EN-301-549",
+            "EN-9.4.1.2",
+            "ACT",
+            "RGAAv4",
+            "RGAA-11.9.1"
+          ],
+          "nodes": [
+            {
+              "target": [
+                "tr:nth-child(1) > .css-3ssuu9-MuiTableCell-root.MuiTableCell-alignRight > .MuiIconButton-colorPrimary.css-10rc6rd-MuiButtonBase-root-MuiIconButton-root.MuiIconButton-sizeSmall"
+              ],
+              "html": "<button class=\"MuiButtonBase-root MuiIconButton-root MuiIconButton-colorPrimary MuiIconButton-sizeSmall css-10rc6rd-MuiButtonBase-root-MuiIconButton-root\" tabindex=\"0\" type=\"button\">",
+              "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\""
+            },
+            {
+              "target": [
+                "tr:nth-child(1) > .css-3ssuu9-MuiTableCell-root.MuiTableCell-alignRight > .MuiIconButton-colorError.css-195ve3w-MuiButtonBase-root-MuiIconButton-root.MuiIconButton-sizeSmall"
+              ],
+              "html": "<button class=\"MuiButtonBase-root MuiIconButton-root MuiIconButton-colorError MuiIconButton-sizeSmall css-195ve3w-MuiButtonBase-root-MuiIconButton-root\" tabindex=\"0\" type=\"button\">",
+              "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\""
+            },
+            {
+              "target": [
+                "tr:nth-child(2) > .css-3ssuu9-MuiTableCell-root.MuiTableCell-alignRight > .MuiIconButton-colorPrimary.css-10rc6rd-MuiButtonBase-root-MuiIconButton-root.MuiIconButton-sizeSmall"
+              ],
+              "html": "<button class=\"MuiButtonBase-root MuiIconButton-root MuiIconButton-colorPrimary MuiIconButton-sizeSmall css-10rc6rd-MuiButtonBase-root-MuiIconButton-root\" tabindex=\"0\" type=\"button\">",
+              "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\""
+            },
+            {
+              "target": [
+                "tr:nth-child(2) > .css-3ssuu9-MuiTableCell-root.MuiTableCell-alignRight > .MuiIconButton-colorError.css-195ve3w-MuiButtonBase-root-MuiIconButton-root.MuiIconButton-sizeSmall"
+              ],
+              "html": "<button class=\"MuiButtonBase-root MuiIconButton-root MuiIconButton-colorError MuiIconButton-sizeSmall css-195ve3w-MuiButtonBase-root-MuiIconButton-root\" tabindex=\"0\" type=\"button\">",
+              "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/clients (dialog)",
+      "url": "http://localhost:5173/clients",
+      "violationCount": 0,
+      "nodeCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/work-entries",
+      "url": "http://localhost:5173/work-entries",
+      "violationCount": 1,
+      "nodeCount": 4,
+      "violations": [
+        {
+          "id": "button-name",
+          "impact": "critical",
+          "description": "Ensure buttons have discernible text",
+          "help": "Buttons must have discernible text",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.13/button-name?application=playwright",
+          "tags": [
+            "cat.name-role-value",
+            "wcag2a",
+            "wcag412",
+            "section508",
+            "section508.22.a",
+            "TTv5",
+            "TT6.a",
+            "EN-301-549",
+            "EN-9.4.1.2",
+            "ACT",
+            "RGAAv4",
+            "RGAA-11.9.1"
+          ],
+          "nodes": [
+            {
+              "target": [
+                "tr:nth-child(1) > .css-3ssuu9-MuiTableCell-root.MuiTableCell-alignRight > .MuiIconButton-colorPrimary.css-10rc6rd-MuiButtonBase-root-MuiIconButton-root.MuiIconButton-sizeSmall"
+              ],
+              "html": "<button class=\"MuiButtonBase-root MuiIconButton-root MuiIconButton-colorPrimary MuiIconButton-sizeSmall css-10rc6rd-MuiButtonBase-root-MuiIconButton-root\" tabindex=\"0\" type=\"button\">",
+              "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\""
+            },
+            {
+              "target": [
+                "tr:nth-child(1) > .css-3ssuu9-MuiTableCell-root.MuiTableCell-alignRight > .MuiIconButton-colorError.css-195ve3w-MuiButtonBase-root-MuiIconButton-root.MuiIconButton-sizeSmall"
+              ],
+              "html": "<button class=\"MuiButtonBase-root MuiIconButton-root MuiIconButton-colorError MuiIconButton-sizeSmall css-195ve3w-MuiButtonBase-root-MuiIconButton-root\" tabindex=\"0\" type=\"button\">",
+              "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\""
+            },
+            {
+              "target": [
+                "tr:nth-child(2) > .css-3ssuu9-MuiTableCell-root.MuiTableCell-alignRight > .MuiIconButton-colorPrimary.css-10rc6rd-MuiButtonBase-root-MuiIconButton-root.MuiIconButton-sizeSmall"
+              ],
+              "html": "<button class=\"MuiButtonBase-root MuiIconButton-root MuiIconButton-colorPrimary MuiIconButton-sizeSmall css-10rc6rd-MuiButtonBase-root-MuiIconButton-root\" tabindex=\"0\" type=\"button\">",
+              "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\""
+            },
+            {
+              "target": [
+                "tr:nth-child(2) > .css-3ssuu9-MuiTableCell-root.MuiTableCell-alignRight > .MuiIconButton-colorError.css-195ve3w-MuiButtonBase-root-MuiIconButton-root.MuiIconButton-sizeSmall"
+              ],
+              "html": "<button class=\"MuiButtonBase-root MuiIconButton-root MuiIconButton-colorError MuiIconButton-sizeSmall css-195ve3w-MuiButtonBase-root-MuiIconButton-root\" tabindex=\"0\" type=\"button\">",
+              "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/work-entries (dialog)",
+      "url": "http://localhost:5173/work-entries",
+      "violationCount": 1,
+      "nodeCount": 1,
+      "violations": [
+        {
+          "id": "aria-input-field-name",
+          "impact": "serious",
+          "description": "Ensure every ARIA input field has an accessible name",
+          "help": "ARIA input fields must have an accessible name",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.13/aria-input-field-name?application=playwright",
+          "tags": [
+            "cat.aria",
+            "wcag2a",
+            "wcag412",
+            "TTv5",
+            "TT5.c",
+            "EN-301-549",
+            "EN-9.4.1.2",
+            "ACT",
+            "RGAAv4",
+            "RGAA-11.1.1"
+          ],
+          "nodes": [
+            {
+              "target": [
+                ".MuiSelect-select"
+              ],
+              "html": "<div tabindex=\"0\" role=\"combobox\" aria-expanded=\"false\" aria-haspopup=\"listbox\" aria-required=\"true\" class=\"MuiSelect-select MuiSelect-outlined MuiInputBase-input MuiOutlinedInput-input css-18jp67o-MuiNativeSelect-root-MuiSelect-select-MuiInputBase-input-MuiOutlinedInput-input\">",
+              "failureSummary": "Fix any of the following:\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "/reports",
+      "url": "http://localhost:5173/reports",
+      "violationCount": 1,
+      "nodeCount": 1,
+      "violations": [
+        {
+          "id": "aria-input-field-name",
+          "impact": "serious",
+          "description": "Ensure every ARIA input field has an accessible name",
+          "help": "ARIA input fields must have an accessible name",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.13/aria-input-field-name?application=playwright",
+          "tags": [
+            "cat.aria",
+            "wcag2a",
+            "wcag412",
+            "TTv5",
+            "TT5.c",
+            "EN-301-549",
+            "EN-9.4.1.2",
+            "ACT",
+            "RGAAv4",
+            "RGAA-11.1.1"
+          ],
+          "nodes": [
+            {
+              "target": [
+                ".MuiSelect-select"
+              ],
+              "html": "<div tabindex=\"0\" role=\"combobox\" aria-expanded=\"false\" aria-haspopup=\"listbox\" class=\"MuiSelect-select MuiSelect-outlined MuiInputBase-input MuiOutlinedInput-input css-18jp67o-MuiNativeSelect-root-MuiSelect-select-MuiInputBase-input-MuiOutlinedInput-input\">Acme Corp</div>",
+              "failureSummary": "Fix any of the following:\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

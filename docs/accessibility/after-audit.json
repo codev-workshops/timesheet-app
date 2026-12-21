@@ -1,0 +1,63 @@
+{
+  "mode": "after",
+  "timestamp": "2026-12-21T11:03:42.509Z",
+  "standard": "WCAG 2.2 Level AA",
+  "tags": [
+    "wcag2a",
+    "wcag2aa",
+    "wcag21a",
+    "wcag21aa",
+    "wcag22aa"
+  ],
+  "routes": [
+    {
+      "route": "/login",
+      "url": "http://localhost:5173/login",
+      "violationCount": 0,
+      "nodeCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/dashboard",
+      "url": "http://localhost:5173/dashboard",
+      "violationCount": 0,
+      "nodeCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/clients",
+      "url": "http://localhost:5173/clients",
+      "violationCount": 0,
+      "nodeCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/clients (dialog)",
+      "url": "http://localhost:5173/clients",
+      "violationCount": 0,
+      "nodeCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/work-entries",
+      "url": "http://localhost:5173/work-entries",
+      "violationCount": 0,
+      "nodeCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/work-entries (dialog)",
+      "url": "http://localhost:5173/work-entries",
+      "violationCount": 0,
+      "nodeCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/reports",
+      "url": "http://localhost:5173/reports",
+      "violationCount": 0,
+      "nodeCount": 0,
+      "violations": []
+    }
+  ]
+}

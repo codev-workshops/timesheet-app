@@ -46,6 +46,9 @@ const WorkEntriesPage: React.FC = () => {
     date: new Date(),
   });
   const [error, setError] = useState('');
+  const [dialogError, setDialogError] = useState('');
+  const [invalidField, setInvalidField] = useState<'clientId' | 'hours' | 'date' | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<WorkEntry | null>(null);
 
   const queryClient = useQueryClient();
 
@@ -68,7 +71,7 @@ const WorkEntriesPage: React.FC = () => {
     },
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
-      setError(error.response?.data?.error || 'Failed to create work entry');
+      setDialogError(error.response?.data?.error || 'Failed to create work entry');
     },
   });
 
@@ -81,7 +84,7 @@ const WorkEntriesPage: React.FC = () => {
     },
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
-      setError(error.response?.data?.error || 'Failed to update work entry');
+      setDialogError(error.response?.data?.error || 'Failed to update work entry');
     },
   });
 
@@ -89,10 +92,12 @@ const WorkEntriesPage: React.FC = () => {
     mutationFn: (id: number) => apiClient.deleteWorkEntry(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['workEntries'] });
+      setDeleteTarget(null);
     },
     onError: (err: unknown) => {
       const error = err as { response?: { data?: { error?: string } } };
       setError(error.response?.data?.error || 'Failed to delete work entry');
+      setDeleteTarget(null);
     },
   });
 
@@ -117,7 +122,8 @@ const WorkEntriesPage: React.FC = () => {
         date: new Date(),
       });
     }
-    setError('');
+    setDialogError('');
+    setInvalidField(null);
     setOpen(true);
   };
 
@@ -130,26 +136,31 @@ const WorkEntriesPage: React.FC = () => {
       description: '',
       date: new Date(),
     });
-    setError('');
+    setDialogError('');
+    setInvalidField(null);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    setDialogError('');
+    setInvalidField(null);
 
     if (!formData.clientId) {
-      setError('Please select a client');
+      setDialogError('Please select a client');
+      setInvalidField('clientId');
       return;
     }
 
     const hours = parseFloat(formData.hours);
     if (!hours || hours <= 0 || hours > 24) {
-      setError('Hours must be between 0 and 24');
+      setDialogError('Hours must be between 0 and 24');
+      setInvalidField('hours');
       return;
     }
 
-    if (!formData.date) {
-      setError('Please select a date');
+    if (!formData.date || Number.isNaN(formData.date.getTime())) {
+      setDialogError('Please select a date');
+      setInvalidField('date');
       return;
     }
 
@@ -171,15 +182,27 @@ const WorkEntriesPage: React.FC = () => {
   };
 
   const handleDelete = (entry: WorkEntry) => {
-    if (window.confirm(`Are you sure you want to delete this ${entry.hours} hour entry for ${entry.client_name}?`)) {
-      deleteMutation.mutate(entry.id);
+    setDeleteTarget(entry);
+  };
+
+  const handleConfirmDelete = () => {
+    if (deleteTarget) {
+      deleteMutation.mutate(deleteTarget.id);
     }
   };
 
   if (entriesLoading || clientsLoading) {
     return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
-        <CircularProgress />
+      <Box
+        role="status"
+        aria-live="polite"
+        aria-label="Loading work entries"
+        display="flex"
+        justifyContent="center"
+        alignItems="center"
+        minHeight="400px"
+      >
+        <CircularProgress aria-hidden="true" />
       </Box>
     );
   }
@@ -188,14 +211,14 @@ const WorkEntriesPage: React.FC = () => {
     <LocalizationProvider dateAdapter={AdapterDateFns}>
       <Box>
         <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-          <Typography variant="h4">Work Entries</Typography>
+          <Typography variant="h4" component="h1">Work Entries</Typography>
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpen()}>
             Add Work Entry
           </Button>
         </Box>
 
         {error && (
-          <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>
+          <Alert role="alert" severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>
             {error}
           </Alert>
         )}
@@ -211,7 +234,7 @@ const WorkEntriesPage: React.FC = () => {
           </Paper>
         ) : (
           <Paper>
-            <TableContainer>
+            <TableContainer tabIndex={0}>
               <Table>
                 <TableHead>
                   <TableRow>
@@ -227,7 +250,7 @@ const WorkEntriesPage: React.FC = () => {
                     workEntries.map((entry: WorkEntry) => (
                       <TableRow key={entry.id}>
                         <TableCell>
-                          <Typography variant="subtitle1" fontWeight="medium">
+                          <Typography variant="subtitle1" component="span" fontWeight="medium">
                             {entry.client_name}
                           </Typography>
                         </TableCell>
@@ -257,15 +280,17 @@ const WorkEntriesPage: React.FC = () => {
                             onClick={() => handleOpen(entry)}
                             color="primary"
                             size="small"
+                            aria-label={`Edit work entry for ${entry.client_name}`}
                           >
-                            <EditIcon />
+                            <EditIcon aria-hidden="true" />
                           </IconButton>
                           <IconButton
                             onClick={() => handleDelete(entry)}
                             color="error"
                             size="small"
+                            aria-label={`Delete work entry for ${entry.client_name}`}
                           >
-                            <DeleteIcon />
+                            <DeleteIcon aria-hidden="true" />
                           </IconButton>
                         </TableCell>
                       </TableRow>
@@ -285,18 +310,46 @@ const WorkEntriesPage: React.FC = () => {
           </Paper>
         )}
 
-        <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
-          <DialogTitle>
+        <Dialog
+          open={open}
+          onClose={handleClose}
+          maxWidth="sm"
+          fullWidth
+          aria-labelledby="work-entry-dialog-title"
+        >
+          <DialogTitle id="work-entry-dialog-title">
             {editingEntry ? 'Edit Work Entry' : 'Add New Work Entry'}
           </DialogTitle>
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={handleSubmit} noValidate>
             <DialogContent>
-              <FormControl fullWidth margin="dense" required>
-                <InputLabel>Client</InputLabel>
+              {dialogError && (
+                <Alert
+                  id="work-entry-form-error"
+                  role="alert"
+                  severity="error"
+                  sx={{ mb: 2 }}
+                  onClose={() => setDialogError('')}
+                >
+                  {dialogError}
+                </Alert>
+              )}
+              <FormControl fullWidth margin="dense" required error={invalidField === 'clientId'}>
+                <InputLabel id="work-entry-client-label">Client</InputLabel>
                 <Select
+                  labelId="work-entry-client-label"
+                  id="work-entry-client-select"
+                  label="Client"
                   value={formData.clientId}
-                  onChange={(e) => setFormData({ ...formData, clientId: Number(e.target.value) })}
+                  onChange={(e) => {
+                    setFormData({ ...formData, clientId: Number(e.target.value) });
+                    if (invalidField === 'clientId') setInvalidField(null);
+                  }}
                   disabled={createMutation.isPending || updateMutation.isPending}
+                  inputProps={{
+                    'aria-invalid': invalidField === 'clientId',
+                    'aria-describedby':
+                      invalidField === 'clientId' && dialogError ? 'work-entry-form-error' : undefined,
+                  }}
                 >
                   {clients.map((client: { id: number; name: string }) => (
                     <MenuItem key={client.id} value={client.id}>
@@ -312,21 +365,45 @@ const WorkEntriesPage: React.FC = () => {
                 type="number"
                 fullWidth
                 required
-                inputProps={{ min: 0.01, max: 24, step: 0.01 }}
+                error={invalidField === 'hours'}
+                slotProps={{
+                  htmlInput: {
+                    min: 0.01,
+                    max: 24,
+                    step: 0.01,
+                    'aria-invalid': invalidField === 'hours',
+                    'aria-describedby':
+                      invalidField === 'hours' && dialogError ? 'work-entry-form-error' : undefined,
+                  },
+                }}
                 value={formData.hours}
-                onChange={(e) => setFormData({ ...formData, hours: e.target.value })}
+                onChange={(e) => {
+                  setFormData({ ...formData, hours: e.target.value });
+                  if (invalidField === 'hours') setInvalidField(null);
+                }}
                 disabled={createMutation.isPending || updateMutation.isPending}
               />
 
               <DatePicker
                 label="Date"
                 value={formData.date}
-                onChange={(date) => date && setFormData({ ...formData, date })}
+                onChange={(date) => {
+                  if (date) {
+                    setFormData({ ...formData, date });
+                    if (invalidField === 'date') setInvalidField(null);
+                  }
+                }}
                 slotProps={{
                   textField: {
                     fullWidth: true,
                     margin: 'dense',
                     required: true,
+                    error: invalidField === 'date',
+                    inputProps: {
+                      'aria-invalid': invalidField === 'date',
+                      'aria-describedby':
+                        invalidField === 'date' && dialogError ? 'work-entry-form-error' : undefined,
+                    },
                     disabled: createMutation.isPending || updateMutation.isPending,
                   },
                 }}
@@ -353,13 +430,42 @@ const WorkEntriesPage: React.FC = () => {
                 disabled={createMutation.isPending || updateMutation.isPending}
               >
                 {createMutation.isPending || updateMutation.isPending ? (
-                  <CircularProgress size={24} />
+                  <CircularProgress size={24} aria-label="Saving work entry" />
                 ) : (
                   editingEntry ? 'Update' : 'Create'
                 )}
               </Button>
             </DialogActions>
           </form>
+        </Dialog>
+
+        <Dialog
+          open={Boolean(deleteTarget)}
+          onClose={() => setDeleteTarget(null)}
+          aria-labelledby="confirm-delete-entry-title"
+          aria-describedby="confirm-delete-entry-desc"
+        >
+          <DialogTitle id="confirm-delete-entry-title">Delete Work Entry</DialogTitle>
+          <DialogContent>
+            <Typography id="confirm-delete-entry-desc">
+              {deleteTarget
+                ? `Are you sure you want to delete this ${deleteTarget.hours} hour entry for ${deleteTarget.client_name}?`
+                : ''}
+            </Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setDeleteTarget(null)} disabled={deleteMutation.isPending}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleConfirmDelete}
+              color="error"
+              variant="contained"
+              disabled={deleteMutation.isPending}
+            >
+              Delete
+            </Button>
+          </DialogActions>
         </Dialog>
       </Box>
     </LocalizationProvider>
