@@ -5,10 +5,10 @@ A full-stack web application for tracking and reporting employee hourly work acr
 ## ⚠️ Important Notes
 
 ### Data Persistence
-**This application uses SQLite in-memory database as specified in requirements.**
-- ⚠️ **All data is lost when the backend server restarts**
-- Suitable for development and testing
-- For production use, modify `backend/src/database/init.js` to use file-based SQLite instead of `:memory:`
+**SQLite defaults to `:memory:` in development/test and supports file-based persistence via `DATABASE_PATH`.**
+- In development/test (`DATABASE_PATH=:memory:`), data is ephemeral and cleared on restart
+- In Docker and Kubernetes (`DATABASE_PATH=/app/data/timesheet.db`), data persists to a mounted volume/PVC
+- SQLite is single-writer; scaling beyond one replica requires migrating to an external database (e.g., PostgreSQL)
 
 ### Authentication
 - Email-only authentication with JWT tokens
@@ -253,6 +253,69 @@ npm start  # Production mode
 cd frontend
 npm run build  # Creates optimized production build in dist/
 npm run preview  # Preview production build
+```
+
+## Environment Variables
+
+### Backend
+
+| Variable | Default | Required in Prod | Description |
+|----------|---------|------------------|-------------|
+| `PORT` | `3001` | No | HTTP listen port (binds to `0.0.0.0`) |
+| `NODE_ENV` | `development` | No | Runtime environment (`development`, `production`, `test`) |
+| `FRONTEND_URL` | `http://localhost:5173` (dev), unset/same-origin (prod) | No | Allowed CORS origin |
+| `DATABASE_PATH` | `:memory:` | No | SQLite path (`:memory:` or file path such as `/app/data/timesheet.db`) |
+| `JWT_SECRET` | dev fallback | **Yes** | Secret key for JWT signing (server fails fast in production if unset) |
+| `JWT_EXPIRES_IN` | `24h` | No | JWT expiration duration |
+| `RATE_LIMIT_WINDOW_MS` | `900000` | No | Rate-limit window in milliseconds (15 minutes) |
+| `RATE_LIMIT_MAX` | `100` | No | Max requests per IP per window |
+| `BODY_LIMIT` | `10mb` | No | Max JSON request payload size |
+| `LOG_LEVEL` | `info` | No | HTTP log verbosity (`info`, `debug`, `silent`) |
+
+### Frontend
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `VITE_API_URL` | `""` (same-origin) / `http://localhost:3001` (Vite dev proxy) | Backend base URL |
+| `VITE_API_TIMEOUT` | `10000` | Axios request timeout in milliseconds |
+
+## Docker & Docker Compose
+
+### Build and Run with Docker
+```bash
+docker build -f docker/Dockerfile -t timesheet-app:latest .
+docker run -p 3001:3001 \
+  -e JWT_SECRET="$(openssl rand -base64 32)" \
+  -v timesheet-data:/app/data \
+  timesheet-app:latest
+```
+
+### Run Locally with Docker Compose
+```bash
+docker compose up --build
+```
+The app is served at `http://localhost:3001` with health probes at `/health` (liveness) and `/ready` (readiness).
+
+## Kubernetes Deployment
+
+Manifests live in `k8s/` with a Kustomize entrypoint (`k8s/kustomization.yaml`).
+
+1. Build or push the container image (`timesheet-app:latest`).
+2. Render and validate manifests:
+```bash
+kubectl apply -k k8s/ --dry-run=client
+```
+3. Apply the manifests and replace the placeholder JWT secret (never commit real secrets to `k8s/secret.yaml`; use Sealed Secrets, External Secrets, or `kubectl`):
+```bash
+kubectl apply -k k8s/
+kubectl create secret generic timesheet-secrets \
+  -n timesheet \
+  --from-literal=JWT_SECRET="$(openssl rand -base64 32)" \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+4. Verify rollout:
+```bash
+kubectl -n timesheet rollout status deployment/timesheet-app
 ```
 
 ## Production Deployment

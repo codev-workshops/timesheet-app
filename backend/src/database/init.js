@@ -1,25 +1,45 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
+const fs = require('fs');
+const config = require('../config');
 
 let db = null;
 let isClosing = false;
 let isClosed = false;
+let isInitialized = false;
 
 function getDatabase() {
   if (!db) {
     // Reset state when creating a new database connection
     isClosing = false;
     isClosed = false;
-    // Use in-memory database as specified in requirements
-    db = new sqlite3.Database(':memory:', (err) => {
+    const dbPath = process.env.DATABASE_PATH || config.databasePath;
+
+    // Ensure the directory exists for file-based database
+    if (dbPath !== ':memory:') {
+      const dbDir = path.dirname(dbPath);
+      if (!fs.existsSync(dbDir)) {
+        fs.mkdirSync(dbDir, { recursive: true });
+      }
+    }
+
+    db = new sqlite3.Database(dbPath, (err) => {
       if (err) {
         console.error('Error opening database:', err);
         throw err;
       }
-      console.log('Connected to SQLite in-memory database');
+      if (dbPath === ':memory:') {
+        console.log('Connected to SQLite in-memory database');
+      } else {
+        console.log(`Connected to SQLite database (file: ${dbPath})`);
+      }
     });
   }
   return db;
+}
+
+function isDatabaseReady() {
+  return Boolean(db && isInitialized && !isClosing && !isClosed);
 }
 
 async function initializeDatabase() {
@@ -27,6 +47,9 @@ async function initializeDatabase() {
   
   return new Promise((resolve, reject) => {
     database.serialize(() => {
+      // Enable foreign keys
+      database.run('PRAGMA foreign_keys = ON');
+
       // Create users table
       database.run(`
         CREATE TABLE IF NOT EXISTS users (
@@ -72,6 +95,7 @@ async function initializeDatabase() {
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_user_email ON work_entries (user_email)`);
       database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_date ON work_entries (date)`);
 
+      isInitialized = true;
       console.log('Database tables created successfully');
       resolve();
     });
@@ -104,6 +128,7 @@ function closeDatabase() {
     }
     
     isClosing = true;
+    isInitialized = false;
     db.close((err) => {
       isClosed = true;
       isClosing = false;
@@ -121,5 +146,6 @@ function closeDatabase() {
 module.exports = {
   getDatabase,
   initializeDatabase,
-  closeDatabase
+  closeDatabase,
+  isDatabaseReady
 };
