@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: timesheet-config
+  namespace: timesheet
+  labels:
+    app.kubernetes.io/name: timesheet-app
+data:
+  NODE_ENV: "production"
+  PORT: "3001"
+  DATABASE_PATH: "/app/data/timesheet.db"
+  JWT_EXPIRES_IN: "24h"
+  RATE_LIMIT_WINDOW_MS: "900000"
+  RATE_LIMIT_MAX: "100"
+  BODY_LIMIT: "10mb"
+  LOG_LEVEL: "info"
+  FRONTEND_URL: "http://timesheet.local"

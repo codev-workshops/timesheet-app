@@ -1,8 +1,9 @@
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
 
-// Use empty string to make requests relative to the current origin
-// Vite proxy will forward /api requests to the backend
-const API_BASE_URL = '';
+// Use empty string by default to make requests relative to the current origin
+// Vite proxy (in dev) or Express (in production) handles /api requests
+const API_BASE_URL = import.meta.env.VITE_API_URL || '';
+const API_TIMEOUT = Number(import.meta.env.VITE_API_TIMEOUT) || 10000;
 
 class ApiClient {
   private client: AxiosInstance;
@@ -10,7 +11,7 @@ class ApiClient {
   constructor() {
     this.client = axios.create({
       baseURL: API_BASE_URL,
-      timeout: 10000,
+      timeout: API_TIMEOUT,
       headers: {
         'Content-Type': 'application/json',
       },

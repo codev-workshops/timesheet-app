@@ -1,0 +1,12 @@
+node_modules
+**/node_modules
+dist
+**/dist
+.env
+**/.env
+*.db
+**/*.db
+coverage
+**/coverage
+.git
+docker/overrides

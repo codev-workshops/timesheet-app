@@ -1,0 +1,23 @@
+# OPTIONAL / TEMPLATE Ingress manifest.
+# Adjust ingressClassName, host, and TLS settings for your cluster's ingress controller.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: timesheet-app
+  namespace: timesheet
+  labels:
+    app.kubernetes.io/name: timesheet-app
+  annotations:
+    description: "Optional template Ingress for timesheet-app; customize host and TLS for your environment"
+spec:
+  rules:
+    - host: timesheet.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: timesheet-app
+                port:
+                  number: 80
