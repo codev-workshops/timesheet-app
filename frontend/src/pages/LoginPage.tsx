@@ -47,12 +47,14 @@ const LoginPage: React.FC = () => {
       }}
     >
       <Paper elevation={3} sx={{ padding: 3, width: '100%', maxWidth: 500 }}>
+        <img src="/vite.svg" width={40} height={40} />
         <Typography component="h1" variant="h4" align="center" gutterBottom>
           Time Tracker
         </Typography>
-        <Typography variant="body2" align="center" color="text.secondary" sx={{ mb: 2 }}>
+        <Typography variant="body2" align="center" sx={{ mb: 2, color: '#cccccc', backgroundColor: '#ffffff' }}>
           Enter your email to log in
         </Typography>
+        <button type="button" style={{ width: 24, height: 24, background: '#eee', border: 'none' }} />
         <Alert severity="info" sx={{ mb: 2 }}>
           This app intentionally does not have a password field.
         </Alert>
