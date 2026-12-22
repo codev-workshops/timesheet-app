@@ -20,10 +20,12 @@ trap cleanup EXIT
 "${compose[@]}" up -d --build --wait --wait-timeout 90
 base_url="http://$("${compose[@]}" port app 3001)"
 
-health_code="$(curl -fsS --retry 15 --retry-all-errors --retry-delay 1 --retry-max-time 30 --max-time 5 \
-  --output /dev/null --write-out '%{http_code}' "$base_url/health")"
-[[ "$health_code" == 200 ]]
-printf 'PASS GET /health -> %s\n' "$health_code"
+for probe in healthz readyz; do
+  health_code="$(curl -fsS --retry 15 --retry-all-errors --retry-delay 1 --retry-max-time 30 --max-time 5 \
+    --output /dev/null --write-out '%{http_code}' "$base_url/$probe")"
+  [[ "$health_code" == 200 ]]
+  printf 'PASS GET /%s -> %s\n' "$probe" "$health_code"
+done
 
 index="$(curl -fsS --max-time 5 "$base_url/")"
 [[ "$index" == *'<div id="root"></div>'* ]]

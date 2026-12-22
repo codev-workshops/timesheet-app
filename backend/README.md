@@ -103,6 +103,9 @@ Authorization: Bearer <token>
 - `npm test` - Run tests (when implemented)
 - `npm start` - Start production server
 
-## Health Check
+## Observability
 
-The API includes a health check endpoint at `/health` that returns server status and timestamp.
+- `GET /healthz` returns liveness without checking the database; `GET /health` is an alias.
+- `GET /readyz` returns 503 if PostgreSQL is unavailable or shutdown is draining connections.
+- `GET /metrics` exposes Prometheus metrics.
+- `LOG_LEVEL` controls Pino logging (default: `info`). Logs are pretty-printed only in development.

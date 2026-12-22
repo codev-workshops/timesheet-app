@@ -1,5 +1,6 @@
 const { Pool } = require('pg');
 const { config } = require('../config');
+const { logger } = require('../logger');
 const { runMigrations } = require('./migrate');
 
 let pool;
@@ -8,7 +9,7 @@ let closing;
 function getPool() {
   if (!pool) {
     pool = new Pool({ connectionString: config.databaseUrl, connectionTimeoutMillis: 5000 });
-    pool.on('error', (error) => console.error('PostgreSQL pool error:', error));
+    pool.on('error', (err) => logger.error({ err }, 'PostgreSQL pool error'));
   }
   return pool;
 }

@@ -4,15 +4,12 @@ describe('Error Handler Middleware', () => {
   let req, res, next;
 
   beforeEach(() => {
-    req = {};
+    req = { log: { error: jest.fn() } };
     res = {
       status: jest.fn().mockReturnThis(),
       json: jest.fn()
     };
     next = jest.fn();
-    
-    // Mock console.error to avoid cluttering test output
-    jest.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
@@ -128,13 +125,13 @@ describe('Error Handler Middleware', () => {
     });
   });
 
-  describe('Console Logging', () => {
-    test('should log error to console', () => {
+  describe('Structured logging', () => {
+    test('should log errors with the request logger', () => {
       const error = new Error('Test error');
       
       errorHandler(error, req, res, next);
 
-      expect(console.error).toHaveBeenCalledWith('Error:', error);
+      expect(req.log.error).toHaveBeenCalledWith({ err: error }, 'Request error');
     });
   });
 });

@@ -1,5 +1,7 @@
+const { logger } = require('../logger');
+
 function errorHandler(err, req, res, next) {
-  console.error('Error:', err);
+  (req.log ?? logger).error({ err }, 'Request error');
 
   // Joi validation errors
   if (err.isJoi) {
