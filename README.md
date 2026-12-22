@@ -11,18 +11,20 @@ A full-stack web application for tracking and reporting employee hourly work acr
 - For production use, modify `backend/src/database/init.js` to use file-based SQLite instead of `:memory:`
 
 ### Authentication
-- Email-only authentication with JWT tokens
-- No password required - assumes trusted internal network
-- Anyone with a valid email can create an account and log in
+- Email-only authentication via the `x-user-email` HTTP header (no JWT tokens or passwords)
+- Assumes a trusted internal network — unknown valid emails are auto-provisioned on first use
 - Consider integrating with company SSO for production use
 
 ## Features
 
-- ✅ User authentication (email-based with JWT tokens)
+- ✅ User authentication (email-based via `x-user-email` header)
 - ✅ Add, edit, archive, and restore shared clients without losing historical work entries
-- ✅ Add, edit, and delete hourly work entries for each client
+- ✅ Add, edit, duplicate, categorize (LLM), and delete hourly work entries for each client
+- ✅ Manage user-scoped projects linked to shared clients
+- ✅ ML-based work entry duration prediction
 - ✅ View hourly reports for each client
 - ✅ Export hourly reports to CSV or PDF
+- ✅ Interactive OpenAPI 3.0.3 documentation via Swagger UI at `/api-docs`
 
 ## Tech Stack
 
@@ -37,8 +39,9 @@ A full-stack web application for tracking and reporting employee hourly work acr
 ### Backend
 - **Node.js** with Express
 - **SQLite** in-memory database
-- **JWT** for authentication
+- **Email header auth** (`x-user-email`)
 - **Joi** for validation
+- **Swagger UI** (`swagger-ui-express`) for OpenAPI 3.0.3 documentation
 - **PDFKit** for PDF generation
 - **csv-writer** for CSV export
 
@@ -51,23 +54,27 @@ A full-stack web application for tracking and reporting employee hourly work acr
 │   │   ├── database/
 │   │   │   └── init.js           # Database initialization
 │   │   ├── middleware/
-│   │   │   ├── auth.js           # JWT authentication
+│   │   │   ├── auth.js           # x-user-email header authentication
 │   │   │   └── errorHandler.js  # Error handling
 │   │   ├── routes/
 │   │   │   ├── auth.js           # Authentication endpoints
 │   │   │   ├── clients.js        # Client CRUD
-│   │   │   ├── workEntries.js    # Work entry CRUD
-│   │   │   └── reports.js        # Reporting & export
+│   │   │   ├── projects.js       # Project CRUD
+│   │   │   ├── workEntries.js    # Work entry CRUD, duplicate & categorize
+│   │   │   ├── reports.js        # Reporting & export
+│   │   │   └── predictDuration.js # ML duration prediction
 │   │   ├── validation/
 │   │   │   └── schemas.js        # Joi validation schemas
-│   │   └── server.js             # Express server
+│   │   ├── app.js                # Shared Express app factory
+│   │   ├── openapi.js            # OpenAPI 3.0.3 specification
+│   │   └── server.js             # Express server entrypoint
 │   ├── package.json
 │   └── DEPLOYMENT.md             # Production deployment guide
 │
 └── frontend/
     ├── src/
     │   ├── api/
-    │   │   └── client.ts         # API client with JWT
+    │   │   └── client.ts         # API client with x-user-email header
     │   ├── components/
     │   │   └── Layout.tsx        # Main layout
     │   ├── contexts/
@@ -163,11 +170,23 @@ Frontend will be running at `http://localhost:5173`
 3. Start adding clients and tracking work hours
 4. View reports and export data as CSV or PDF
 
+## API Documentation
+
+Interactive OpenAPI 3.0.3 documentation (Swagger UI) is served by the backend at **`/api-docs`** (e.g., `http://localhost:3001/api-docs`).
+
+- Click **Authorize** in Swagger UI and enter any valid email address for the `x-user-email` header (`apiKey` in header) to use **Try it out** on authenticated endpoints.
+- `/api-docs` is exempt from the global rate limiter.
+
 ## API Endpoints
 
+All authenticated endpoints require the `x-user-email: <email>` request header (missing or malformed values return `401`). Only `GET /health` and `POST /api/auth/login` do not require authentication.
+
+### Health
+- `GET /health` - Service health check (no auth)
+
 ### Authentication
-- `POST /api/auth/login` - Login with email, returns JWT token
-- `GET /api/auth/me` - Get current user info (requires auth)
+- `POST /api/auth/login` - Login with email (`200` for existing users, `201` for auto-created users; no auth)
+- `GET /api/auth/me` - Get current user info (requires `x-user-email`)
 
 ### Clients
 - `GET /api/clients` - Get active shared clients (`?includeArchived=true` includes archived clients)
@@ -179,21 +198,30 @@ Frontend will be running at `http://localhost:5173`
 - `POST /api/clients/:id/restore` - Restore archived client
 
 ### Work Entries
-- `GET /api/work-entries` - Get all work entries (optional ?clientId filter)
+- `GET /api/work-entries` - Get all work entries (optional `?clientId` filter)
 - `POST /api/work-entries` - Create new work entry
 - `GET /api/work-entries/:id` - Get specific work entry
 - `PUT /api/work-entries/:id` - Update work entry
 - `DELETE /api/work-entries/:id` - Delete work entry
+- `POST /api/work-entries/:id/duplicate` - Duplicate a work entry onto today's date (or an optional `{ "date": "YYYY-MM-DD" }`)
 - `POST /api/work-entries/:id/categorize` - Categorize and summarize a work entry with an LLM (see [LLM Categorization](#llm-categorization))
 
 The work-entry `date` is a calendar date in `YYYY-MM-DD` format, not a timestamp. The API rejects impossible dates and returns dates in the same format.
+
+### Projects
+- `GET /api/projects` - Get all projects for the authenticated user (optional `?clientId` and `?status` filters)
+- `POST /api/projects` - Create new project
+- `GET /api/projects/:id` - Get specific project
+- `PUT /api/projects/:id` - Update project
+- `DELETE /api/projects/:id` - Delete project
 
 ### Reports
 - `GET /api/reports/client/:clientId` - Get hourly report for client
 - `GET /api/reports/export/csv/:clientId` - Export report as CSV
 - `GET /api/reports/export/pdf/:clientId` - Export report as PDF
 
-All authenticated endpoints require `Authorization: Bearer <token>` header.
+### Duration Prediction
+- `GET /api/predict-duration` - Predict work entry duration in hours (`?clientId` required; optional `category`, `description`, `summary`, `date`)
 
 ## LLM Categorization
 
@@ -230,8 +258,8 @@ An LLM result (`source: "llm"`, `keptExisting: false`) always replaces the store
 
 ## Security Features
 
-- JWT-based authentication with 24-hour token expiration
-- Rate limiting on authentication endpoints (5 attempts per 15 minutes)
+- Email-based authentication via the `x-user-email` header (see `SECURITY.md` for threat model notes)
+- Rate limiting: global per-IP limit (100 requests / 15 min), stricter login limit (20 requests / 15 min), and per-user LLM categorization limit (10 requests / min)
 - CORS protection
 - Helmet security headers
 - Input validation with Joi schemas

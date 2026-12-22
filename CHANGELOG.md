@@ -11,6 +11,24 @@ Breaking changes are marked **BREAKING**; upgrade steps are in [MIGRATION.md](MI
 
 ## [Unreleased]
 
+### Added
+
+- OpenAPI 3.0.3 specification (`backend/src/openapi.js`) and Swagger UI mounted at `/api-docs` (exempt from the global rate limiter and default CSP), plus a route-parity test.
+- Shared `createApp()` Express factory (`backend/src/app.js`) used by both `backend/src/server.js` and `docker/overrides/server.js`.
+
+### Changed
+
+- **BREAKING** Malformed `x-user-email` headers now return `401` instead of `400` in `authenticateUser`.
+- **BREAKING** Assigning a work entry or project to a nonexistent client now returns `404` instead of `400`; assigning to an archived client now returns `409` instead of `400` (including concurrent archival races and work-entry duplication).
+- **BREAKING** `GET /api/predict-duration` now returns `200` with `{ "estimatedHours": null }` when a loaded model yields no finite estimate; `503` is returned only when no model artifact is loaded.
+- **BREAKING** `GET /api/projects?status=<invalid>` now forwards Joi validation errors to `errorHandler`, returning `{ "error": "Validation error", "details": [...] }` instead of `{ "error": "<raw Joi message>" }`.
+- **BREAKING** `errorHandler` always returns the `{ "error", "details"? }` envelope (dropping the extra `message` field on `SQLITE_*` errors), honors `err.status` only for integer `4xx` errors, and returns generic `500 { "error": "Internal server error" }` for all other errors without leaking `err.message`. All `/api/work-entries` routes now forward database errors to `errorHandler` instead of returning operation-specific inline `500` messages.
+- **BREAKING** Unmatched `GET` requests under `/api` in production Docker now return `404 { "error": "Route not found" }` JSON instead of `200` React `index.html`.
+
+### Removed
+
+- Unused `jsonwebtoken` dependency from `backend/package.json`.
+
 ## [1.0.0] - 2026-12-06
 
 ### Added

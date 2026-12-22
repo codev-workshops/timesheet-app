@@ -39,7 +39,7 @@ function sendProject(db, res, projectId, userEmail, status, message, failureMess
 }
 
 // Get all projects for authenticated user (with optional client/status filter)
-router.get('/', (req, res) => {
+router.get('/', (req, res, next) => {
   const { clientId, status } = req.query;
   const db = getDatabase();
 
@@ -58,7 +58,7 @@ router.get('/', (req, res) => {
   if (status !== undefined) {
     const { error, value } = projectStatusSchema.label('status').validate(status);
     if (error) {
-      return res.status(400).json({ error: error.message });
+      return next(error);
     }
     query += ' AND p.status = ?';
     params.push(value);
@@ -122,11 +122,11 @@ router.post('/', (req, res, next) => {
       }
 
       if (!client) {
-        return res.status(400).json({ error: 'Client not found' });
+        return res.status(404).json({ error: 'Client not found' });
       }
 
       if (client.archived_at) {
-        return res.status(400).json({ error: 'Client is archived' });
+        return res.status(409).json({ error: 'Client is archived' });
       }
 
       db.run(
@@ -142,7 +142,7 @@ router.post('/', (req, res, next) => {
           }
 
           if (this.changes === 0) {
-            return res.status(400).json({ error: 'Client is archived' });
+            return res.status(409).json({ error: 'Client is archived' });
           }
 
           sendProject(db, res, this.lastID, req.userEmail, 201,
@@ -231,7 +231,7 @@ router.put('/:id', (req, res, next) => {
             }
 
             if (value.clientId !== undefined && this.changes === 0) {
-              return res.status(400).json({ error: 'Client is archived' });
+              return res.status(409).json({ error: 'Client is archived' });
             }
 
             sendProject(db, res, projectId, req.userEmail, 200,
@@ -250,11 +250,11 @@ router.put('/:id', (req, res, next) => {
           }
 
           if (!client) {
-            return res.status(400).json({ error: 'Client not found' });
+            return res.status(404).json({ error: 'Client not found' });
           }
 
           if (client.archived_at && value.clientId !== row.client_id) {
-            return res.status(400).json({ error: 'Client is archived' });
+            return res.status(409).json({ error: 'Client is archived' });
           }
 
           applyUpdate();

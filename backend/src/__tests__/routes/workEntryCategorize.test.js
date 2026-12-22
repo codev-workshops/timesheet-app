@@ -190,7 +190,7 @@ describe('POST /api/work-entries/:id/categorize', () => {
     const response = await categorize(1, nextUser());
 
     expect(response.status).toBe(500);
-    expect(response.body).toEqual({ error: 'Failed to save categorization' });
+    expect(response.body).toEqual({ error: 'Internal server error' });
   });
 
   describe('when the conditional save matches no row', () => {
@@ -260,6 +260,6 @@ describe('POST /api/work-entries/:id/categorize', () => {
     const response = await categorize(1, nextUser());
 
     expect(response.status).toBe(500);
-    expect(response.body).toEqual({ error: 'Work entry categorized but failed to retrieve' });
+    expect(response.body).toEqual({ error: 'Internal server error' });
   });
 });

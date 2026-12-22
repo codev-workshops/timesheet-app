@@ -25,7 +25,7 @@ function authenticateUser(req, res, next) {
   }
 
   if (!isValidEmail(userEmail)) {
-    return res.status(400).json({ error: 'Invalid email format' });
+    return res.status(401).json({ error: 'Invalid email format' });
   }
 
   const db = getDatabase();

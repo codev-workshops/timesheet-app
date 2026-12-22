@@ -12,14 +12,20 @@ function errorHandler(err, req, res, next) {
   // SQLite errors
   if (err.code && err.code.startsWith('SQLITE_')) {
     return res.status(500).json({
-      error: 'Database error',
-      message: 'An error occurred while processing your request'
+      error: 'Database error'
     });
   }
 
-  // Default error
-  res.status(err.status || 500).json({
-    error: err.message || 'Internal server error'
+  // Known 4xx errors (e.g., malformed JSON body from express.json)
+  if (Number.isInteger(err.status) && err.status >= 400 && err.status < 500) {
+    return res.status(err.status).json({
+      error: err.message || 'Bad request'
+    });
+  }
+
+  // Default 500 error — never leak internal err.message
+  return res.status(500).json({
+    error: 'Internal server error'
   });
 }
 
