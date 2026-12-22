@@ -1,0 +1,110 @@
+name: Lighthouse Accessibility Check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches:
+      - main
+    paths:
+      - 'frontend/src/**/*.tsx'
+      - 'frontend/src/**/*.jsx'
+      - 'frontend/src/**/*.css'
+      - 'frontend/src/**/*.scss'
+      - 'frontend/index.html'
+      - 'scripts/lighthouse-a11y.mjs'
+      - '.github/workflows/lighthouse-a11y.yml'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  lighthouse-a11y:
+    name: Lighthouse Accessibility Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Lighthouse runner
+        run: |
+          mkdir -p /tmp/lh-runner
+          npm --prefix /tmp/lh-runner install --no-save lighthouse@12 puppeteer-core@23
+
+      - name: Start backend and frontend servers
+        run: |
+          (cd backend && npm start > /tmp/backend.log 2>&1 &)
+          (cd frontend && npm run dev -- --host 127.0.0.1 --port 5173 > /tmp/frontend.log 2>&1 &)
+
+          echo "Waiting for backend on http://127.0.0.1:3001/health..."
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3001/health > /dev/null; then
+              echo "Backend is ready."
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              cat /tmp/backend.log
+              exit 1
+            fi
+            sleep 1
+          done
+
+          echo "Waiting for frontend on http://127.0.0.1:5173..."
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:5173 > /dev/null; then
+              echo "Frontend is ready."
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              cat /tmp/frontend.log
+              exit 1
+            fi
+            sleep 1
+          done
+
+      - name: Run Lighthouse accessibility audit
+        id: lighthouse
+        continue-on-error: true
+        env:
+          LH_MODULES_DIR: /tmp/lh-runner/node_modules
+        run: |
+          set +e
+          node scripts/lighthouse-a11y.mjs \
+            --base-url http://127.0.0.1:5173 \
+            --threshold 90 \
+            --report /tmp/lighthouse-a11y-report.md
+          EXIT_CODE=$?
+          echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+          if [ -f /tmp/lighthouse-a11y-report.md ]; then
+            cat /tmp/lighthouse-a11y-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$EXIT_CODE"
+
+      - name: Comment accessibility violations on PR
+        if: steps.lighthouse.outputs.exit_code != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f /tmp/lighthouse-a11y-report.md ]; then
+            gh pr comment "${{ github.event.pull_request.number }}" --body-file /tmp/lighthouse-a11y-report.md
+          fi
+
+      - name: Enforce accessibility threshold
+        if: steps.lighthouse.outputs.exit_code != '0'
+        run: |
+          echo "Lighthouse accessibility check failed (score below 90)."
+          exit 1
