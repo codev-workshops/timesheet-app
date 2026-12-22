@@ -8,7 +8,7 @@ module.exports = {
     '!**/node_modules/**'
   ],
   coverageReporters: ['text', 'lcov', 'html'],
-  testMatch: ['**/__tests__/**/*.test.js'],
+  testMatch: ['<rootDir>/src/__tests__/**/*.test.js'],
   coverageThreshold: {
     global: {
       branches: 60,
