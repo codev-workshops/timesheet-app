@@ -22,8 +22,8 @@ router.get('/client/:clientId', (req, res) => {
   const db = getDatabase();
   
   // Verify client belongs to user
-  db.get(
-    'SELECT id, name FROM clients WHERE id = ? AND user_email = ?',
+  db.queryOne(
+    'SELECT id, name FROM clients WHERE id = $1 AND user_email = $2',
     [clientId, req.userEmail],
     (err, client) => {
       if (err) {
@@ -36,10 +36,10 @@ router.get('/client/:clientId', (req, res) => {
       }
       
       // Get work entries for this client
-      db.all(
-        `SELECT id, hours, description, date, created_at, updated_at
+      db.queryRows(
+        `SELECT id, hours::float8 AS hours, description, date::text AS date, created_at, updated_at
          FROM work_entries 
-         WHERE client_id = ? AND user_email = ? 
+         WHERE client_id = $1 AND user_email = $2
          ORDER BY date DESC`,
         [clientId, req.userEmail],
         (err, workEntries) => {
@@ -74,8 +74,8 @@ router.get('/export/csv/:clientId', (req, res) => {
   const db = getDatabase();
   
   // Verify client belongs to user and get data
-  db.get(
-    'SELECT id, name FROM clients WHERE id = ? AND user_email = ?',
+  db.queryOne(
+    'SELECT id, name FROM clients WHERE id = $1 AND user_email = $2',
     [clientId, req.userEmail],
     (err, client) => {
       if (err) {
@@ -88,10 +88,10 @@ router.get('/export/csv/:clientId', (req, res) => {
       }
       
       // Get work entries
-      db.all(
-        `SELECT hours, description, date, created_at
+      db.queryRows(
+        `SELECT hours::float8 AS hours, description, date::text AS date, created_at
          FROM work_entries 
-         WHERE client_id = ? AND user_email = ? 
+         WHERE client_id = $1 AND user_email = $2
          ORDER BY date DESC`,
         [clientId, req.userEmail],
         (err, workEntries) => {
@@ -157,8 +157,8 @@ router.get('/export/pdf/:clientId', (req, res) => {
   const db = getDatabase();
   
   // Verify client belongs to user and get data
-  db.get(
-    'SELECT id, name FROM clients WHERE id = ? AND user_email = ?',
+  db.queryOne(
+    'SELECT id, name FROM clients WHERE id = $1 AND user_email = $2',
     [clientId, req.userEmail],
     (err, client) => {
       if (err) {
@@ -171,10 +171,10 @@ router.get('/export/pdf/:clientId', (req, res) => {
       }
       
       // Get work entries
-      db.all(
-        `SELECT hours, description, date, created_at
+      db.queryRows(
+        `SELECT hours::float8 AS hours, description, date::text AS date, created_at
          FROM work_entries 
-         WHERE client_id = ? AND user_email = ? 
+         WHERE client_id = $1 AND user_email = $2
          ORDER BY date DESC`,
         [clientId, req.userEmail],
         (err, workEntries) => {

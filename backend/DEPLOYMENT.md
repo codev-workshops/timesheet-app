@@ -2,11 +2,10 @@
 
 ## ⚠️ Important Security & Data Considerations
 
-### Data Persistence Warning
-**This application uses SQLite in-memory database as specified in requirements.** 
-- All data will be lost when the server restarts
-- Not suitable for production use without modification
-- For production, consider switching to file-based SQLite or a proper database
+### Database
+Provision a PostgreSQL database and supply its connection URL through
+`DATABASE_URL`. Migrations run on startup by default. To apply them separately,
+run `npm run migrate` before starting the app with `MIGRATE_ON_START=false`.
 
 ### Authentication Security
 - Email-only authentication assumes trusted network environment
@@ -33,6 +32,7 @@ NODE_ENV=production
 PORT=3001
 FRONTEND_URL=https://your-frontend-domain.com
 JWT_SECRET=your-generated-secret-key-here
+DATABASE_URL=postgres://user:password@database.example.com:5432/timesheet
 ```
 
 ## Production Deployment Steps
@@ -55,7 +55,7 @@ pm2 startup
 
 ### Option 2: Docker Deployment
 ```dockerfile
-FROM node:18-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 
@@ -63,6 +63,7 @@ COPY package*.json ./
 RUN npm ci --only=production
 
 COPY src/ ./src/
+COPY migrations/ ./migrations/
 
 EXPOSE 3001
 
@@ -105,11 +106,9 @@ WantedBy=multi-user.target
 
 ## Scaling Considerations
 
-- In-memory database cannot be scaled horizontally
+- API instances can share one PostgreSQL database; size connection capacity for all replicas
 - Consider load balancer for multiple frontend instances
-- Database persistence required for horizontal scaling
 
 ## Backup Strategy
 
-**Not applicable for in-memory database** - data is ephemeral.
-For production with persistent storage, implement regular database backups.
+Set up regular PostgreSQL backups and test restores before deploying.

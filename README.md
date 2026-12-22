@@ -5,10 +5,7 @@ A full-stack web application for tracking and reporting employee hourly work acr
 ## ⚠️ Important Notes
 
 ### Data Persistence
-**This application uses SQLite in-memory database as specified in requirements.**
-- ⚠️ **All data is lost when the backend server restarts**
-- Suitable for development and testing
-- For production use, modify `backend/src/database/init.js` to use file-based SQLite instead of `:memory:`
+The backend stores data in PostgreSQL. The local Compose stack persists data in a named volume.
 
 ### Authentication
 - Email-only authentication with JWT tokens
@@ -36,7 +33,7 @@ A full-stack web application for tracking and reporting employee hourly work acr
 
 ### Backend
 - **Node.js** with Express
-- **SQLite** in-memory database
+- **PostgreSQL** with `pg` and versioned `node-pg-migrate` migrations
 - **JWT** for authentication
 - **Joi** for validation
 - **PDFKit** for PDF generation
@@ -88,7 +85,22 @@ A full-stack web application for tracking and reporting employee hourly work acr
 
 ### Prerequisites
 - Node.js 22+ installed
-- npm or yarn package manager
+- npm and either a PostgreSQL instance or Docker with Compose
+
+### Local Docker Compose
+
+From the repository root:
+
+```bash
+export JWT_SECRET="$(openssl rand -hex 32)"
+export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+docker compose up --build -d --wait
+```
+
+Open http://localhost:3001. Reuse the same generated values on subsequent runs.
+`docker compose down` preserves the database; `docker compose down --volumes`
+deletes it. Use `docker compose up -d --wait postgres` for native development;
+the database is published at `127.0.0.1:5432` by default.
 
 ### Backend Setup
 
@@ -113,7 +125,11 @@ openssl rand -hex 32
 ```
 
 Copy the generated value to `JWT_SECRET`. The server refuses to start without it.
-Use `DATABASE_PATH` to enable SQLite file storage instead of the default in-memory database.
+Set `DATABASE_URL` in `backend/.env` to your PostgreSQL connection URL (for the
+local Compose database, `postgres://timesheet:<password>@127.0.0.1:5432/timesheet`).
+Versioned migrations in `backend/migrations/` run before the server listens.
+To manage them separately, run `npm run migrate` in `backend/` and set
+`MIGRATE_ON_START=false` on the app.
 `SERVE_STATIC` and `STATIC_DIR` control SPA hosting. `CORS_ORIGINS` accepts a
 comma-separated list of origins, or `*` to reflect all origins (the production default).
 
@@ -123,6 +139,42 @@ npm run dev
 ```
 
 Backend will be running at `http://localhost:3001`
+
+### Import Existing SQLite Data
+
+Back up the SQLite file and stop writes to the old app before migrating. Use a
+fresh PostgreSQL database so existing numeric IDs cannot collide. From the
+repository root, with backend development dependencies installed and
+`DATABASE_URL` and `JWT_SECRET` exported:
+
+```bash
+npm run migrate --prefix backend
+node scripts/migrate-sqlite-to-postgres.js /path/to/timesheet.db
+```
+
+The importer reads SQLite without modifying it, preserves IDs and existing
+timestamps, and does not overwrite rows on reruns. It imports all three tables
+in one PostgreSQL transaction. Legacy client tables without `department` or
+`email` import those fields as null.
+
+To try the import with a sample, use the SQLite CLI and a fresh PostgreSQL database:
+
+```bash
+sqlite3 sample.db <<'SQL'
+CREATE TABLE users (email TEXT PRIMARY KEY, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE clients (id INTEGER PRIMARY KEY, name TEXT, user_email TEXT);
+CREATE TABLE work_entries (id INTEGER PRIMARY KEY, client_id INT, user_email TEXT, hours NUMERIC, date DATE);
+INSERT INTO users (email) VALUES ('sample@example.com');
+INSERT INTO clients VALUES (10, 'Sample client', 'sample@example.com');
+INSERT INTO work_entries VALUES (20, 10, 'sample@example.com', 2.5, '2025-01-15');
+SQL
+npm run migrate --prefix backend
+node scripts/migrate-sqlite-to-postgres.js sample.db
+node scripts/migrate-sqlite-to-postgres.js sample.db
+psql "$DATABASE_URL" -c 'SELECT id, client_id, hours, date FROM work_entries;'
+```
+
+The last command should show one row: entry 20 for client 10, with 2.50 hours on 2025-01-15.
 
 ### Frontend Setup
 
@@ -213,11 +265,12 @@ cd backend
 npm test                    # Run mocked unit tests
 npm run test:coverage       # Run tests with coverage report
 npm run test:watch          # Run tests in watch mode
-npm run test:integration    # Run Supertest against file-based SQLite in Docker
+npm run test:integration    # Run Supertest against app and PostgreSQL containers
 ```
 
-The default Jest suite mocks SQLite. Integration tests require Docker; they build the
-application image, or reuse a local image tagged with `INTEGRATION_APP_IMAGE`.
+The default Jest suite mocks `pg` and needs no database. Integration tests
+require Docker; they start PostgreSQL and build the application image, or reuse
+a local image tagged with `INTEGRATION_APP_IMAGE`.
 
 **Container smoke test (from the repository root):**
 ```bash
@@ -234,7 +287,9 @@ npx playwright install --with-deps chromium
 npm run test:e2e
 ```
 
-Playwright starts the backend and Vite for the test. Leave ports 3001 and 5173 free.
+The E2E command starts a disposable PostgreSQL instance using Docker Compose
+unless `E2E_DATABASE_URL` points to a test database (as in CI). Playwright starts
+the backend and Vite. Leave ports 3001 and 5173 free.
 
 ### Test Coverage
 
@@ -280,7 +335,7 @@ See `backend/DEPLOYMENT.md` for detailed production deployment instructions.
 ### Quick Production Checklist
 - [ ] Set strong `JWT_SECRET` in environment variables
 - [ ] Configure proper `FRONTEND_URL` for CORS
-- [ ] Consider switching to file-based SQLite for data persistence
+- [ ] Configure a persistent PostgreSQL database and set `DATABASE_URL`
 - [ ] Set up HTTPS/SSL certificates
 - [ ] Configure proper logging and monitoring
 - [ ] Set up automated backups (if using persistent storage)

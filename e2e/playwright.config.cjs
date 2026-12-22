@@ -2,6 +2,9 @@ const { defineConfig, devices } = require('@playwright/test');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 
+const databaseUrl = process.env.E2E_DATABASE_URL;
+if (!databaseUrl) throw new Error('Set E2E_DATABASE_URL or run npm run test:e2e');
+
 module.exports = defineConfig({
   testDir: './tests',
   use: {
@@ -16,7 +19,8 @@ module.exports = defineConfig({
       env: {
         PORT: '3001',
         NODE_ENV: 'test',
-        DATABASE_PATH: ':memory:',
+        DATABASE_URL: databaseUrl,
+        MIGRATE_ON_START: 'true',
         SERVE_STATIC: 'false',
         JWT_SECRET: randomBytes(32).toString('hex')
       },

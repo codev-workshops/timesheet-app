@@ -25,7 +25,7 @@ WORKDIR /app/backend
 COPY backend/package*.json ./
 
 # Install production dependencies only
-RUN npm ci --only=production
+RUN npm ci --omit=dev
 
 # Production stage
 FROM node:20-alpine AS production
@@ -42,18 +42,18 @@ RUN addgroup -g 1001 -S nodejs && \
 # Copy backend dependencies and source
 COPY --from=backend-builder /app/backend/node_modules ./node_modules
 COPY backend/src ./src
+COPY backend/migrations ./migrations
 COPY backend/package.json ./
 
 # Copy built frontend to be served by backend
 COPY --from=frontend-builder /app/frontend/dist ./public
 
-# Create writable directories for SQLite and CSV exports
-RUN mkdir -p /app/data /app/temp && chown -R nodejs:nodejs /app/data /app/temp
+# Make CSV exports writable for the application user
+RUN mkdir -p /app/temp && chown nodejs:nodejs /app/temp
 
 # Set environment variables
 ENV NODE_ENV=production
 ENV PORT=3001
-ENV DATABASE_PATH=/app/data/timesheet.db
 ENV SERVE_STATIC=true
 ENV STATIC_DIR=/app/public
 

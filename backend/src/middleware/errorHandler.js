@@ -9,8 +9,7 @@ function errorHandler(err, req, res, next) {
     });
   }
 
-  // SQLite errors
-  if (err.code && err.code.startsWith('SQLITE_')) {
+  if (err.severity && /^[0-9A-Z]{5}$/.test(err.code)) {
     return res.status(500).json({
       error: 'Database error',
       message: 'An error occurred while processing your request'

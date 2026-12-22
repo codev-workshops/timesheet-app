@@ -16,7 +16,11 @@ const schema = Joi.object({
   JWT_SECRET: Joi.string().required().custom((value, helpers) =>
     value.trim() ? value : helpers.error('string.empty')
   ),
-  DATABASE_PATH: Joi.string().trim().min(1).default(':memory:'),
+  DATABASE_URL: Joi.string().uri({ scheme: ['postgres', 'postgresql'] }).when('$unitTest', {
+    is: true,
+    otherwise: Joi.required()
+  }),
+  MIGRATE_ON_START: Joi.boolean().default(true),
   SERVE_STATIC: Joi.boolean(),
   STATIC_DIR: Joi.string().trim().min(1).default(path.join(__dirname, '..', 'public')),
   FRONTEND_URL: Joi.string().custom((value, helpers) =>
@@ -29,8 +33,8 @@ const schema = Joi.object({
   })
 });
 
-function loadConfig(env) {
-  const { error, value } = schema.validate(env, { abortEarly: false, allowUnknown: true });
+function loadConfig(env, { unitTest = false } = {}) {
+  const { error, value } = schema.validate(env, { abortEarly: false, allowUnknown: true, context: { unitTest } });
   if (error) {
     throw new Error(`Invalid environment configuration: ${error.details.map(({ message }) => message).join('; ')}`);
   }
@@ -41,11 +45,13 @@ function loadConfig(env) {
     nodeEnv: value.NODE_ENV,
     port: value.PORT,
     jwtSecret: value.JWT_SECRET,
-    databasePath: value.DATABASE_PATH,
+    databaseUrl: value.DATABASE_URL,
+    migrateOnStart: value.MIGRATE_ON_START,
     serveStatic: value.SERVE_STATIC ?? production,
     staticDir: path.resolve(value.STATIC_DIR),
     corsOrigin: origins === '*' ? true : origins
   };
 }
 
-module.exports = { config: loadConfig(process.env), loadConfig };
+const unitTest = process.env.NODE_ENV === 'test' && process.env.JEST_WORKER_ID !== undefined;
+module.exports = { config: loadConfig(process.env, { unitTest }), loadConfig };

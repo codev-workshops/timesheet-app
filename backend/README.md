@@ -1,6 +1,6 @@
 # Time Tracking Backend API
 
-A Node.js/Express backend API for employee time tracking application with SQLite in-memory database.
+A Node.js/Express backend API for employee time tracking backed by PostgreSQL.
 
 ## Features
 
@@ -43,7 +43,8 @@ A Node.js/Express backend API for employee time tracking application with SQLite
 npm install
 ```
 
-2. Copy the environment template and set `JWT_SECRET` in `.env` to a private value:
+2. Copy the environment template, set `JWT_SECRET` to a private value, and set
+   `DATABASE_URL` to a PostgreSQL connection URL in `.env`:
 ```bash
 cp .env.example .env
 openssl rand -hex 32
@@ -58,6 +59,9 @@ npm run dev
 ```bash
 npm start
 ```
+
+The server applies migrations at startup. For a separate migration step, run
+`npm run migrate` and start the server with `MIGRATE_ON_START=false`.
 
 ## Authentication
 
