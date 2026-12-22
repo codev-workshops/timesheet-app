@@ -123,3 +123,16 @@ These need no action to upgrade but can be turned on:
 
 - **LLM categorization:** set `LLM_API_KEY` (and optionally `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT_MS`). Without a key, `POST /api/work-entries/:id/categorize` uses a fallback (`category: "other"`). See the README's LLM Categorization section.
 - **Dependency installs:** `backend/.npmrc` sets `omit=optional`. Run `npm ci` in `backend/` after pulling so the lockfile changes apply.
+
+## 8. Unreleased (post-1.0.0 API status code & error envelope standardization)
+
+Consumers upgrading past `1.0.0` should update error-handling branches for these changes:
+
+| Endpoint / Component | Previous | New | Client Action |
+|---|---|---|---|
+| Any authenticated route (malformed `x-user-email`) | `400` | `401` | Treat `401` as invalid/missing auth header (re-prompt login) |
+| Work entries & projects (missing client) | `400` | `404` | Handle `404` for nonexistent `clientId` |
+| Work entries & projects (archived client) | `400` | `409` | Handle `409` for archived-client conflicts |
+| `GET /api/predict-duration` (loaded model, null estimate) | `503` | `200 { "estimatedHours": null }` | Check `estimatedHours === null` on `200`; keep `503` for unloaded model |
+| `GET /api/projects?status=<invalid>` | `400 { "error": "<Joi msg>" }` | `400 { "error": "Validation error", "details": [...] }` | Read validation details from `details` |
+| `errorHandler` (`SQLITE_*` and 5xx errors) | `SQLITE_*` included `message`; non-4xx `err.status` and `err.message` passed through | `{ "error": "Database error" }` or `500 { "error": "Internal server error" }` | Read `error` only; do not rely on `message` or operation-specific `500` strings |
