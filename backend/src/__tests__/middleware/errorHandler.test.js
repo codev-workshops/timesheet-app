@@ -65,8 +65,7 @@ describe('Error Handler Middleware', () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
-        error: 'Database error',
-        message: 'An error occurred while processing your request'
+        error: 'Database error'
       });
     });
 
@@ -80,8 +79,7 @@ describe('Error Handler Middleware', () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
-        error: 'Database error',
-        message: 'An error occurred while processing your request'
+        error: 'Database error'
       });
     });
   });
@@ -101,7 +99,7 @@ describe('Error Handler Middleware', () => {
       });
     });
 
-    test('should default to 500 status if not specified', () => {
+    test('should default to 500 with generic message without leaking err.message', () => {
       const genericError = {
         message: 'Something went wrong'
       };
@@ -110,7 +108,21 @@ describe('Error Handler Middleware', () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
-        error: 'Something went wrong'
+        error: 'Internal server error'
+      });
+    });
+
+    test('should ignore non-4xx err.status and return generic 500', () => {
+      const upstreamError = {
+        status: 502,
+        message: 'Upstream stack details'
+      };
+
+      errorHandler(upstreamError, req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'Internal server error'
       });
     });
 

@@ -18,11 +18,13 @@ A Node.js/Express backend API for employee time tracking application with SQLite
 - `GET /api/auth/me` - Get current user info
 
 ### Clients
-- `GET /api/clients` - Get all clients for authenticated user
+- `GET /api/clients` - Get active shared clients (`?includeArchived=true` includes archived clients)
 - `POST /api/clients` - Create new client
-- `GET /api/clients/:id` - Get specific client
+- `GET /api/clients/:id` - Get specific client, including archived clients
 - `PUT /api/clients/:id` - Update client
-- `DELETE /api/clients/:id` - Delete client
+- `DELETE /api/clients` - Archive all active clients without deleting their projects or work entries
+- `DELETE /api/clients/:id` - Archive client without deleting its projects or work entries
+- `POST /api/clients/:id/restore` - Restore an archived client
 
 ### Work Entries
 - `GET /api/work-entries` - Get all work entries (with optional client filter)
@@ -77,9 +79,14 @@ x-user-email: user@company.com
 - `id` (INTEGER, PRIMARY KEY)
 - `name` (TEXT, NOT NULL)
 - `description` (TEXT)
-- `user_email` (TEXT, FOREIGN KEY)
+- `department` (TEXT)
+- `email` (TEXT)
+- `created_by` (TEXT, creator audit metadata; not an ownership or visibility filter)
+- `archived_at` (DATETIME, nullable)
 - `created_at` (DATETIME)
 - `updated_at` (DATETIME)
+
+Clients are shared across users. Archiving a client hides it from the active client list and prevents new work entries or projects from being assigned to it, but preserves all existing projects, work entries, and reports. Archive and restore operations apply globally to the shared client. Work entries and projects remain scoped to their owning user.
 
 ### Work Entries
 - `id` (INTEGER, PRIMARY KEY)

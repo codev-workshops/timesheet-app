@@ -29,16 +29,14 @@ import {
 } from '@mui/icons-material';
 import { useQuery } from '@tanstack/react-query';
 import apiClient from '../api/client';
+import { useClients } from '../hooks/useClients';
 import { type ClientReport } from '../types/api';
 
 const ReportsPage: React.FC = () => {
   const [selectedClientId, setSelectedClientId] = useState<number>(0);
   const [error, setError] = useState('');
 
-  const { data: clientsData, isLoading: clientsLoading } = useQuery({
-    queryKey: ['clients'],
-    queryFn: () => apiClient.getClients(),
-  });
+  const { data: clientsData, isLoading: clientsLoading } = useClients(true);
 
   const { data: reportData, isLoading: reportLoading } = useQuery({
     queryKey: ['clientReport', selectedClientId],
@@ -47,6 +45,8 @@ const ReportsPage: React.FC = () => {
   });
 
   const clients = clientsData?.clients || [];
+  const normalizedClientNames = clients.map((client) => client.name.replace(/\s+/g, ' ').trim());
+  const hasDuplicateClientNames = new Set(normalizedClientNames).size !== clients.length;
   const report = reportData as ClientReport | undefined;
 
   const handleExportCsv = async () => {
@@ -57,7 +57,7 @@ const ReportsPage: React.FC = () => {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      const client = clients.find((c: { id: number; name: string }) => c.id === selectedClientId);
+      const client = clients.find((c) => c.id === selectedClientId);
       a.download = `${client?.name?.replace(/[^a-zA-Z0-9]/g, '_')}_report_${new Date().toISOString().split('T')[0]}.csv`;
       document.body.appendChild(a);
       a.click();
@@ -77,7 +77,7 @@ const ReportsPage: React.FC = () => {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      const client = clients.find((c: { id: number; name: string }) => c.id === selectedClientId);
+      const client = clients.find((c) => c.id === selectedClientId);
       a.download = `${client?.name?.replace(/[^a-zA-Z0-9]/g, '_')}_report_${new Date().toISOString().split('T')[0]}.pdf`;
       document.body.appendChild(a);
       a.click();
@@ -89,19 +89,19 @@ const ReportsPage: React.FC = () => {
     }
   };
 
-  const selectedClient = clients.find((c: { id: number; name: string }) => c.id === selectedClientId);
+  const selectedClient = clients.find((c) => c.id === selectedClientId);
 
   if (clientsLoading) {
     return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
-        <CircularProgress />
+      <Box role="status" display="flex" justifyContent="center" alignItems="center" minHeight="400px">
+        <CircularProgress aria-label="Loading clients" />
       </Box>
     );
   }
 
   return (
     <Box>
-      <Typography variant="h4" gutterBottom>
+      <Typography variant="h4" component="h2" gutterBottom>
         Reports
       </Typography>
 
@@ -126,16 +126,18 @@ const ReportsPage: React.FC = () => {
             <Grid container spacing={3} alignItems="center">
               <Grid size={{ xs: 12, md: 6 }}>
                 <FormControl fullWidth>
-                  <InputLabel>Select Client</InputLabel>
+                  <InputLabel id="report-client-select-label">Select Client</InputLabel>
                   <Select
+                    labelId="report-client-select-label"
+                    id="report-client-select"
                     value={selectedClientId}
                     onChange={(e) => setSelectedClientId(Number(e.target.value))}
                     label="Select Client"
                   >
                     <MenuItem value={0}>Choose a client...</MenuItem>
-                    {clients.map((c: { id: number; name: string }) => (
+                    {clients.map((c) => (
                       <MenuItem key={c.id} value={c.id}>
-                        {c.name}
+                        {c.name}{hasDuplicateClientNames ? ` (#${c.id})` : ''}{c.archived_at ? ' (Archived)' : ''}
                       </MenuItem>
                     ))}
                   </Select>
@@ -144,24 +146,30 @@ const ReportsPage: React.FC = () => {
               <Grid size={{ xs: 12, md: 6 }}>
                 <Box display="flex" gap={2}>
                   <Tooltip title="Export as CSV">
-                    <IconButton
-                      onClick={handleExportCsv}
-                      disabled={!selectedClientId || reportLoading}
-                      color="primary"
-                      size="large"
-                    >
-                      <CsvIcon />
-                    </IconButton>
+                    <span>
+                      <IconButton
+                        aria-label="Export as CSV"
+                        onClick={handleExportCsv}
+                        disabled={!selectedClientId || reportLoading}
+                        color="primary"
+                        size="large"
+                      >
+                        <CsvIcon />
+                      </IconButton>
+                    </span>
                   </Tooltip>
                   <Tooltip title="Export as PDF">
-                    <IconButton
-                      onClick={handleExportPdf}
-                      disabled={!selectedClientId || reportLoading}
-                      color="error"
-                      size="large"
-                    >
-                      <PdfIcon />
-                    </IconButton>
+                    <span>
+                      <IconButton
+                        aria-label="Export as PDF"
+                        onClick={handleExportPdf}
+                        disabled={!selectedClientId || reportLoading}
+                        color="error"
+                        size="large"
+                      >
+                        <PdfIcon />
+                      </IconButton>
+                    </span>
                   </Tooltip>
                 </Box>
               </Grid>
@@ -169,8 +177,8 @@ const ReportsPage: React.FC = () => {
           </Paper>
 
           {selectedClient && reportLoading && (
-            <Box display="flex" justifyContent="center" alignItems="center" minHeight="200px">
-              <CircularProgress />
+            <Box role="status" display="flex" justifyContent="center" alignItems="center" minHeight="200px">
+              <CircularProgress aria-label="Loading report" />
             </Box>
           )}
 
@@ -216,7 +224,7 @@ const ReportsPage: React.FC = () => {
               </Grid>
 
               <Paper>
-                <TableContainer>
+                <TableContainer tabIndex={0}>
                   <Table>
                     <TableHead>
                       <TableRow>
@@ -232,7 +240,7 @@ const ReportsPage: React.FC = () => {
                           <TableRow key={entry.id}>
                             <TableCell>
                               <Typography variant="body2">
-                                {new Date(entry.date).toLocaleDateString()}
+                                {entry.date}
                               </Typography>
                             </TableCell>
                             <TableCell>
