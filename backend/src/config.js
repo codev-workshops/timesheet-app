@@ -21,6 +21,7 @@ const schema = Joi.object({
     otherwise: Joi.required()
   }),
   MIGRATE_ON_START: Joi.boolean().default(true),
+  LOG_LEVEL: Joi.string().valid('fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent').default('info'),
   SERVE_STATIC: Joi.boolean(),
   STATIC_DIR: Joi.string().trim().min(1).default(path.join(__dirname, '..', 'public')),
   FRONTEND_URL: Joi.string().custom((value, helpers) =>
@@ -47,6 +48,7 @@ function loadConfig(env, { unitTest = false } = {}) {
     jwtSecret: value.JWT_SECRET,
     databaseUrl: value.DATABASE_URL,
     migrateOnStart: value.MIGRATE_ON_START,
+    logLevel: value.LOG_LEVEL,
     serveStatic: value.SERVE_STATIC ?? production,
     staticDir: path.resolve(value.STATIC_DIR),
     corsOrigin: origins === '*' ? true : origins

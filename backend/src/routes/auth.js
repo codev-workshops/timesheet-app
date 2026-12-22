@@ -1,4 +1,5 @@
 const express = require('express');
+const { logger } = require('../logger');
 const { getDatabase } = require('../database/init');
 const { emailSchema } = require('../validation/schemas');
 const { authenticateUser, issueToken } = require('../middleware/auth');
@@ -19,7 +20,7 @@ router.post('/login', async (req, res, next) => {
     // Check if user exists
     db.queryOne('SELECT email, created_at FROM users WHERE email = $1', [email], (err, row) => {
       if (err) {
-        console.error('Database error:', err);
+        (req.log ?? logger).error({ err }, 'Database error');
         return res.status(500).json({ error: 'Internal server error' });
       }
 
@@ -38,7 +39,7 @@ router.post('/login', async (req, res, next) => {
         db.query('INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO NOTHING RETURNING created_at',
           [email], (err, result) => {
             if (err) {
-              console.error('Error creating user:', err);
+              (req.log ?? logger).error({ err }, 'Error creating user');
               return res.status(500).json({ error: 'Failed to create user' });
             }
 
@@ -46,7 +47,7 @@ router.post('/login', async (req, res, next) => {
               return db.queryOne('SELECT email, created_at FROM users WHERE email = $1', [email],
                 (lookupError, user) => {
                   if (lookupError || !user) {
-                    console.error('Database error:', lookupError);
+                    (req.log ?? logger).error({ err: lookupError }, 'Database error');
                     return res.status(500).json({ error: 'Internal server error' });
                   }
                   res.json({
@@ -76,7 +77,7 @@ router.get('/me', authenticateUser, (req, res) => {
   
   db.queryOne('SELECT email, created_at FROM users WHERE email = $1', [req.userEmail], (err, row) => {
     if (err) {
-      console.error('Database error:', err);
+      (req.log ?? logger).error({ err }, 'Database error');
       return res.status(500).json({ error: 'Internal server error' });
     }
 

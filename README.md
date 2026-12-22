@@ -332,6 +332,13 @@ npm run preview  # Preview production build
 
 See `backend/DEPLOYMENT.md` for detailed production deployment instructions.
 
+### Observability
+
+- `GET /healthz` checks that the HTTP process is alive without querying PostgreSQL. `/health` remains a compatibility alias.
+- `GET /readyz` checks PostgreSQL with a one-second deadline and returns HTTP 503 if the check fails or the server is draining.
+- `GET /metrics` exposes Prometheus process metrics and HTTP request duration in seconds by method, route template, and status. It does not require authentication and is not rate limited. Restrict access at the network or proxy layer in production.
+- Pino logs are JSON outside development. Authorization and cookie headers are redacted. Set `LOG_LEVEL` to adjust verbosity (default: `info`).
+
 ### Quick Production Checklist
 - [ ] Set strong `JWT_SECRET` in environment variables
 - [ ] Configure proper `FRONTEND_URL` for CORS

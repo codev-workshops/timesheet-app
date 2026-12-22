@@ -99,10 +99,9 @@ WantedBy=multi-user.target
 
 ## Monitoring & Logging
 
-- Application logs go to console
-- Consider using Winston or similar for structured logging
-- Set up log rotation for production
-- Monitor server health via `/health` endpoint
+- Collect Pino JSON logs from stdout. Set `LOG_LEVEL` to adjust verbosity.
+- Use `/healthz` for liveness and `/readyz` for readiness. The legacy `/health` endpoint aliases liveness.
+- Scrape Prometheus metrics at `/metrics` and restrict access at the network or proxy layer.
 
 ## Scaling Considerations
 

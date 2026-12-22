@@ -10,6 +10,7 @@ test('defaults to automatic migrations and the Vite dev origin', () => {
     port: 3001,
     databaseUrl,
     migrateOnStart: true,
+    logLevel: 'info',
     serveStatic: false,
     corsOrigin: ['http://localhost:5173']
   });
@@ -29,6 +30,7 @@ test('supports explicit database, static and CORS configuration', () => {
     PORT: '4000',
     DATABASE_URL: databaseUrl,
     MIGRATE_ON_START: 'false',
+    LOG_LEVEL: 'warn',
     SERVE_STATIC: 'false',
     STATIC_DIR: './ui',
     CORS_ORIGINS: 'https://one.example.com, https://two.example.com'
@@ -37,6 +39,7 @@ test('supports explicit database, static and CORS configuration', () => {
     port: 4000,
     databaseUrl,
     migrateOnStart: false,
+    logLevel: 'warn',
     serveStatic: false,
     staticDir: path.resolve('./ui'),
     corsOrigin: ['https://one.example.com', 'https://two.example.com']
@@ -56,6 +59,7 @@ test.each([
   ['SERVE_STATIC', 'yes'],
   ['DATABASE_URL', 'sqlite:///timesheet.db'],
   ['MIGRATE_ON_START', 'no'],
+  ['LOG_LEVEL', 'verbose'],
   ['STATIC_DIR', ''],
   ['FRONTEND_URL', 'invalid'],
   ['CORS_ORIGINS', 'https://frontend.example.com/path'],

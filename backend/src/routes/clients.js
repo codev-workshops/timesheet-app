@@ -1,4 +1,5 @@
 const express = require('express');
+const { logger } = require('../logger');
 const { getDatabase } = require('../database/init');
 const { authenticateUser } = require('../middleware/auth');
 const { clientSchema, updateClientSchema } = require('../validation/schemas');
@@ -17,7 +18,7 @@ router.get('/', (req, res) => {
     [req.userEmail],
     (err, rows) => {
       if (err) {
-        console.error('Database error:', err);
+        (req.log ?? logger).error({ err }, 'Database error');
         return res.status(500).json({ error: 'Internal server error' });
       }
       
@@ -41,7 +42,7 @@ router.get('/:id', (req, res) => {
     [clientId, req.userEmail],
     (err, row) => {
       if (err) {
-        console.error('Database error:', err);
+        (req.log ?? logger).error({ err }, 'Database error');
         return res.status(500).json({ error: 'Internal server error' });
       }
       
@@ -70,7 +71,7 @@ router.post('/', (req, res, next) => {
       [name, description || null, department || null, email || null, req.userEmail],
       (err, result) => {
         if (err) {
-          console.error('Database error:', err);
+          (req.log ?? logger).error({ err }, 'Database error');
           return res.status(500).json({ error: 'Failed to create client' });
         }
 
@@ -80,7 +81,7 @@ router.post('/', (req, res, next) => {
           [result.rows[0].id, req.userEmail],
           (err, row) => {
             if (err) {
-              console.error('Database error:', err);
+              (req.log ?? logger).error({ err }, 'Database error');
               return res.status(500).json({ error: 'Client created but failed to retrieve' });
             }
 
@@ -119,7 +120,7 @@ router.put('/:id', (req, res, next) => {
       [clientId, req.userEmail],
       (err, row) => {
         if (err) {
-          console.error('Database error:', err);
+          (req.log ?? logger).error({ err }, 'Database error');
           return res.status(500).json({ error: 'Internal server error' });
         }
 
@@ -159,7 +160,7 @@ router.put('/:id', (req, res, next) => {
 
         db.query(query, values, (err) => {
           if (err) {
-            console.error('Database error:', err);
+            (req.log ?? logger).error({ err }, 'Database error');
             return res.status(500).json({ error: 'Failed to update client' });
           }
 
@@ -169,7 +170,7 @@ router.put('/:id', (req, res, next) => {
             [clientId, req.userEmail],
             (err, row) => {
               if (err) {
-                console.error('Database error:', err);
+                (req.log ?? logger).error({ err }, 'Database error');
                 return res.status(500).json({ error: 'Client updated but failed to retrieve' });
               }
 
@@ -196,7 +197,7 @@ router.delete('/', (req, res) => {
     [req.userEmail],
     (err, result) => {
       if (err) {
-        console.error('Database error:', err);
+        (req.log ?? logger).error({ err }, 'Database error');
         return res.status(500).json({ error: 'Failed to delete clients' });
       }
       
@@ -224,7 +225,7 @@ router.delete('/:id', (req, res) => {
     [clientId, req.userEmail],
     (err, row) => {
       if (err) {
-        console.error('Database error:', err);
+        (req.log ?? logger).error({ err }, 'Database error');
         return res.status(500).json({ error: 'Internal server error' });
       }
       
@@ -238,7 +239,7 @@ router.delete('/:id', (req, res) => {
         [clientId, req.userEmail],
         (err) => {
           if (err) {
-            console.error('Database error:', err);
+            (req.log ?? logger).error({ err }, 'Database error');
             return res.status(500).json({ error: 'Failed to delete client' });
           }
           

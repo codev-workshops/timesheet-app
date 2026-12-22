@@ -24,7 +24,7 @@ module.exports = defineConfig({
         SERVE_STATIC: 'false',
         JWT_SECRET: randomBytes(32).toString('hex')
       },
-      url: 'http://localhost:3001/health'
+      url: 'http://localhost:3001/readyz'
     },
     {
       command: 'npm run dev -- --port 5173 --strictPort',
