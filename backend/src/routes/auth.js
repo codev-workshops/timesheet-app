@@ -17,7 +17,7 @@ router.post('/login', async (req, res, next) => {
     const db = getDatabase();
 
     // Check if user exists
-    db.get('SELECT email, created_at FROM users WHERE email = ?', [email], (err, row) => {
+    db.queryOne('SELECT email, created_at FROM users WHERE email = $1', [email], (err, row) => {
       if (err) {
         console.error('Database error:', err);
         return res.status(500).json({ error: 'Internal server error' });
@@ -35,21 +35,34 @@ router.post('/login', async (req, res, next) => {
         });
       } else {
         // Create new user
-        db.run('INSERT INTO users (email) VALUES (?)', [email], function(err) {
-          if (err) {
-            console.error('Error creating user:', err);
-            return res.status(500).json({ error: 'Failed to create user' });
-          }
-
-          res.status(201).json({
-            message: 'User created and logged in successfully',
-            token: issueToken(email),
-            user: {
-              email: email,
-              createdAt: new Date().toISOString()
+        db.query('INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO NOTHING RETURNING created_at',
+          [email], (err, result) => {
+            if (err) {
+              console.error('Error creating user:', err);
+              return res.status(500).json({ error: 'Failed to create user' });
             }
+
+            if (!result.rowCount) {
+              return db.queryOne('SELECT email, created_at FROM users WHERE email = $1', [email],
+                (lookupError, user) => {
+                  if (lookupError || !user) {
+                    console.error('Database error:', lookupError);
+                    return res.status(500).json({ error: 'Internal server error' });
+                  }
+                  res.json({
+                    message: 'Login successful',
+                    token: issueToken(user.email),
+                    user: { email: user.email, createdAt: user.created_at }
+                  });
+                });
+            }
+
+            res.status(201).json({
+              message: 'User created and logged in successfully',
+              token: issueToken(email),
+              user: { email, createdAt: result.rows[0].created_at }
+            });
           });
-        });
       }
     });
   } catch (error) {
@@ -61,7 +74,7 @@ router.post('/login', async (req, res, next) => {
 router.get('/me', authenticateUser, (req, res) => {
   const db = getDatabase();
   
-  db.get('SELECT email, created_at FROM users WHERE email = ?', [req.userEmail], (err, row) => {
+  db.queryOne('SELECT email, created_at FROM users WHERE email = $1', [req.userEmail], (err, row) => {
     if (err) {
       console.error('Database error:', err);
       return res.status(500).json({ error: 'Internal server error' });

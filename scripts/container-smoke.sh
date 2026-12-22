@@ -2,25 +2,23 @@
 set -euo pipefail
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-image="${1:-timesheet-app:smoke}"
-container=
+export APP_IMAGE="${1:-timesheet-app:smoke}"
+export JWT_SECRET="$(openssl rand -hex 32)"
+export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+export APP_PORT=0 POSTGRES_PORT=0 MIGRATE_ON_START=true
+compose=(docker compose -f "$repo_root/docker-compose.yml" -p "timesheet-smoke-$$")
 
 cleanup() {
   local result=$?
-  if [[ -n "$container" ]]; then
-    if (( result != 0 )); then
-      docker logs "$container" >&2 || true
-    fi
-    docker rm -f "$container" >/dev/null || true
+  if (( result != 0 )); then
+    "${compose[@]}" logs >&2 || true
   fi
+  "${compose[@]}" down --volumes >/dev/null || true
 }
 trap cleanup EXIT
 
-docker build --build-arg "VITE_API_URL=${VITE_API_URL:-}" \
-  -f "$repo_root/docker/Dockerfile" -t "$image" "$repo_root"
-export JWT_SECRET="$(openssl rand -hex 32)"
-container="$(docker run -d -e JWT_SECRET -p '127.0.0.1::3001' "$image")"
-base_url="http://$(docker port "$container" 3001/tcp)"
+"${compose[@]}" up -d --build --wait --wait-timeout 90
+base_url="http://$("${compose[@]}" port app 3001)"
 
 health_code="$(curl -fsS --retry 15 --retry-all-errors --retry-delay 1 --retry-max-time 30 --max-time 5 \
   --output /dev/null --write-out '%{http_code}' "$base_url/health")"

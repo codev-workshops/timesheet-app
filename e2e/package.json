@@ -2,7 +2,7 @@
   "name": "timesheet-e2e",
   "private": true,
   "scripts": {
-    "test:e2e": "playwright test"
+    "test:e2e": "bash run.sh"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0"

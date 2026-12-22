@@ -12,8 +12,8 @@ router.use(authenticateUser);
 router.get('/', (req, res) => {
   const db = getDatabase();
   
-  db.all(
-    'SELECT id, name, description, department, email, created_at, updated_at FROM clients WHERE user_email = ? ORDER BY name',
+  db.queryRows(
+    'SELECT id, name, description, department, email, created_at, updated_at FROM clients WHERE user_email = $1 ORDER BY name',
     [req.userEmail],
     (err, rows) => {
       if (err) {
@@ -36,8 +36,8 @@ router.get('/:id', (req, res) => {
   
   const db = getDatabase();
   
-  db.get(
-    'SELECT id, name, description, department, email, created_at, updated_at FROM clients WHERE id = ? AND user_email = ?',
+  db.queryOne(
+    'SELECT id, name, description, department, email, created_at, updated_at FROM clients WHERE id = $1 AND user_email = $2',
     [clientId, req.userEmail],
     (err, row) => {
       if (err) {
@@ -65,19 +65,19 @@ router.post('/', (req, res, next) => {
     const { name, description, department, email } = value;
     const db = getDatabase();
 
-    db.run(
-      'INSERT INTO clients (name, description, department, email, user_email) VALUES (?, ?, ?, ?, ?)',
+    db.query(
+      'INSERT INTO clients (name, description, department, email, user_email) VALUES ($1, $2, $3, $4, $5) RETURNING id',
       [name, description || null, department || null, email || null, req.userEmail],
-      function(err) {
+      (err, result) => {
         if (err) {
           console.error('Database error:', err);
           return res.status(500).json({ error: 'Failed to create client' });
         }
 
         // Return the created client
-        db.get(
-          'SELECT id, name, description, department, email, created_at, updated_at FROM clients WHERE id = ?',
-          [this.lastID],
+        db.queryOne(
+          'SELECT id, name, description, department, email, created_at, updated_at FROM clients WHERE id = $1 AND user_email = $2',
+          [result.rows[0].id, req.userEmail],
           (err, row) => {
             if (err) {
               console.error('Database error:', err);
@@ -114,8 +114,8 @@ router.put('/:id', (req, res, next) => {
     const db = getDatabase();
 
     // Check if client exists and belongs to user
-    db.get(
-      'SELECT id FROM clients WHERE id = ? AND user_email = ?',
+    db.queryOne(
+      'SELECT id FROM clients WHERE id = $1 AND user_email = $2',
       [clientId, req.userEmail],
       (err, row) => {
         if (err) {
@@ -132,40 +132,41 @@ router.put('/:id', (req, res, next) => {
         const values = [];
 
         if (value.name !== undefined) {
-          updates.push('name = ?');
+          updates.push(`name = $${values.length + 1}`);
           values.push(value.name);
         }
 
         if (value.description !== undefined) {
-          updates.push('description = ?');
+          updates.push(`description = $${values.length + 1}`);
           values.push(value.description || null);
         }
 
         if (value.department !== undefined) {
-          updates.push('department = ?');
+          updates.push(`department = $${values.length + 1}`);
           values.push(value.department || null);
         }
 
         if (value.email !== undefined) {
-          updates.push('email = ?');
+          updates.push(`email = $${values.length + 1}`);
           values.push(value.email || null);
         }
 
         updates.push('updated_at = CURRENT_TIMESTAMP');
         values.push(clientId, req.userEmail);
 
-        const query = `UPDATE clients SET ${updates.join(', ')} WHERE id = ? AND user_email = ?`;
+        const query = `UPDATE clients SET ${updates.join(', ')}
+          WHERE id = $${values.length - 1} AND user_email = $${values.length}`;
 
-        db.run(query, values, function(err) {
+        db.query(query, values, (err) => {
           if (err) {
             console.error('Database error:', err);
             return res.status(500).json({ error: 'Failed to update client' });
           }
 
           // Return updated client
-          db.get(
-            'SELECT id, name, description, department, email, created_at, updated_at FROM clients WHERE id = ?',
-            [clientId],
+          db.queryOne(
+            'SELECT id, name, description, department, email, created_at, updated_at FROM clients WHERE id = $1 AND user_email = $2',
+            [clientId, req.userEmail],
             (err, row) => {
               if (err) {
                 console.error('Database error:', err);
@@ -190,10 +191,10 @@ router.put('/:id', (req, res, next) => {
 router.delete('/', (req, res) => {
   const db = getDatabase();
   
-  db.run(
-    'DELETE FROM clients WHERE user_email = ?',
+  db.query(
+    'DELETE FROM clients WHERE user_email = $1',
     [req.userEmail],
-    function(err) {
+    (err, result) => {
       if (err) {
         console.error('Database error:', err);
         return res.status(500).json({ error: 'Failed to delete clients' });
@@ -201,7 +202,7 @@ router.delete('/', (req, res) => {
       
       res.json({ 
         message: 'All clients deleted successfully',
-        deletedCount: this.changes
+        deletedCount: result.rowCount
       });
     }
   );
@@ -218,8 +219,8 @@ router.delete('/:id', (req, res) => {
   const db = getDatabase();
   
   // Check if client exists and belongs to user
-  db.get(
-    'SELECT id FROM clients WHERE id = ? AND user_email = ?',
+  db.queryOne(
+    'SELECT id FROM clients WHERE id = $1 AND user_email = $2',
     [clientId, req.userEmail],
     (err, row) => {
       if (err) {
@@ -232,10 +233,10 @@ router.delete('/:id', (req, res) => {
       }
       
       // Delete client (work entries will be deleted due to CASCADE)
-      db.run(
-        'DELETE FROM clients WHERE id = ? AND user_email = ?',
+      db.query(
+        'DELETE FROM clients WHERE id = $1 AND user_email = $2',
         [clientId, req.userEmail],
-        function(err) {
+        (err) => {
           if (err) {
             console.error('Database error:', err);
             return res.status(500).json({ error: 'Failed to delete client' });

@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: timesheet
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD to a generated hex value}
+      POSTGRES_DB: timesheet
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, timesheet, -d, timesheet]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  app:
+    image: ${APP_IMAGE:-timesheet-app:local}
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-}
+    environment:
+      DATABASE_URL: postgres://timesheet:${POSTGRES_PASSWORD}@postgres:5432/timesheet
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET to a generated value}
+      MIGRATE_ON_START: "${MIGRATE_ON_START:-true}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${APP_PORT:-3001}:3001"
+
+volumes:
+  postgres-data:

@@ -54,14 +54,15 @@ describe('Error Handler Middleware', () => {
     });
   });
 
-  describe('SQLite Errors', () => {
-    test('should handle SQLITE_CONSTRAINT error', () => {
-      const sqliteError = {
-        code: 'SQLITE_CONSTRAINT',
+  describe('PostgreSQL Errors', () => {
+    test('should handle unique constraint violations', () => {
+      const postgresError = {
+        code: '23505',
+        severity: 'ERROR',
         message: 'UNIQUE constraint failed'
       };
 
-      errorHandler(sqliteError, req, res, next);
+      errorHandler(postgresError, req, res, next);
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
@@ -70,13 +71,14 @@ describe('Error Handler Middleware', () => {
       });
     });
 
-    test('should handle SQLITE_ERROR', () => {
-      const sqliteError = {
-        code: 'SQLITE_ERROR',
+    test('should handle SQL syntax errors', () => {
+      const postgresError = {
+        code: '42601',
+        severity: 'ERROR',
         message: 'SQL error'
       };
 
-      errorHandler(sqliteError, req, res, next);
+      errorHandler(postgresError, req, res, next);
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({

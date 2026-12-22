@@ -14,11 +14,11 @@ router.get('/', (req, res) => {
   const db = getDatabase();
   
   let query = `
-    SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+    SELECT we.id, we.client_id, we.hours::float8 AS hours, we.description, we.date::text AS date,
            we.created_at, we.updated_at, c.name as client_name
     FROM work_entries we
-    JOIN clients c ON we.client_id = c.id
-    WHERE we.user_email = ?
+    JOIN clients c ON we.client_id = c.id AND we.user_email = c.user_email
+    WHERE we.user_email = $1
   `;
   
   const params = [req.userEmail];
@@ -28,13 +28,13 @@ router.get('/', (req, res) => {
     if (isNaN(clientIdNum)) {
       return res.status(400).json({ error: 'Invalid client ID' });
     }
-    query += ' AND we.client_id = ?';
+    query += ' AND we.client_id = $2';
     params.push(clientIdNum);
   }
   
   query += ' ORDER BY we.date DESC, we.created_at DESC';
   
-  db.all(query, params, (err, rows) => {
+  db.queryRows(query, params, (err, rows) => {
     if (err) {
       console.error('Database error:', err);
       return res.status(500).json({ error: 'Internal server error' });
@@ -54,12 +54,12 @@ router.get('/:id', (req, res) => {
   
   const db = getDatabase();
   
-  db.get(
-    `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+  db.queryOne(
+    `SELECT we.id, we.client_id, we.hours::float8 AS hours, we.description, we.date::text AS date,
             we.created_at, we.updated_at, c.name as client_name
      FROM work_entries we
-     JOIN clients c ON we.client_id = c.id
-     WHERE we.id = ? AND we.user_email = ?`,
+     JOIN clients c ON we.client_id = c.id AND we.user_email = c.user_email
+     WHERE we.id = $1 AND we.user_email = $2`,
     [workEntryId, req.userEmail],
     (err, row) => {
       if (err) {
@@ -88,8 +88,8 @@ router.post('/', (req, res, next) => {
     const db = getDatabase();
 
     // Verify client exists and belongs to user
-    db.get(
-      'SELECT id FROM clients WHERE id = ? AND user_email = ?',
+    db.queryOne(
+      'SELECT id FROM clients WHERE id = $1 AND user_email = $2',
       [clientId, req.userEmail],
       (err, row) => {
         if (err) {
@@ -102,23 +102,23 @@ router.post('/', (req, res, next) => {
         }
 
         // Create work entry
-        db.run(
-          'INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES (?, ?, ?, ?, ?)',
-          [clientId, req.userEmail, hours, description || null, date],
-          function(err) {
+        db.query(
+          'INSERT INTO work_entries (client_id, user_email, hours, description, date) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+          [clientId, req.userEmail, hours, description || null, date.toISOString().slice(0, 10)],
+          (err, result) => {
             if (err) {
               console.error('Database error:', err);
               return res.status(500).json({ error: 'Failed to create work entry' });
             }
 
             // Return the created work entry with client name
-            db.get(
-              `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+            db.queryOne(
+              `SELECT we.id, we.client_id, we.hours::float8 AS hours, we.description, we.date::text AS date,
                       we.created_at, we.updated_at, c.name as client_name
                FROM work_entries we
-               JOIN clients c ON we.client_id = c.id
-               WHERE we.id = ?`,
-              [this.lastID],
+               JOIN clients c ON we.client_id = c.id AND we.user_email = c.user_email
+               WHERE we.id = $1 AND we.user_email = $2`,
+              [result.rows[0].id, req.userEmail],
               (err, row) => {
                 if (err) {
                   console.error('Database error:', err);
@@ -157,8 +157,8 @@ router.put('/:id', (req, res, next) => {
     const db = getDatabase();
 
     // Check if work entry exists and belongs to user
-    db.get(
-      'SELECT id FROM work_entries WHERE id = ? AND user_email = ?',
+    db.queryOne(
+      'SELECT id FROM work_entries WHERE id = $1 AND user_email = $2',
       [workEntryId, req.userEmail],
       (err, row) => {
         if (err) {
@@ -172,8 +172,8 @@ router.put('/:id', (req, res, next) => {
 
         // If clientId is being updated, verify it belongs to user
         if (value.clientId) {
-          db.get(
-            'SELECT id FROM clients WHERE id = ? AND user_email = ?',
+          db.queryOne(
+            'SELECT id FROM clients WHERE id = $1 AND user_email = $2',
             [value.clientId, req.userEmail],
             (err, clientRow) => {
               if (err) {
@@ -198,44 +198,45 @@ router.put('/:id', (req, res, next) => {
           const values = [];
 
           if (value.clientId !== undefined) {
-            updates.push('client_id = ?');
+            updates.push(`client_id = $${values.length + 1}`);
             values.push(value.clientId);
           }
 
           if (value.hours !== undefined) {
-            updates.push('hours = ?');
+            updates.push(`hours = $${values.length + 1}`);
             values.push(value.hours);
           }
 
           if (value.description !== undefined) {
-            updates.push('description = ?');
+            updates.push(`description = $${values.length + 1}`);
             values.push(value.description || null);
           }
 
           if (value.date !== undefined) {
-            updates.push('date = ?');
-            values.push(value.date);
+            updates.push(`date = $${values.length + 1}`);
+            values.push(value.date.toISOString().slice(0, 10));
           }
 
           updates.push('updated_at = CURRENT_TIMESTAMP');
           values.push(workEntryId, req.userEmail);
 
-          const query = `UPDATE work_entries SET ${updates.join(', ')} WHERE id = ? AND user_email = ?`;
+          const query = `UPDATE work_entries SET ${updates.join(', ')}
+            WHERE id = $${values.length - 1} AND user_email = $${values.length}`;
 
-          db.run(query, values, function(err) {
+          db.query(query, values, (err) => {
             if (err) {
               console.error('Database error:', err);
               return res.status(500).json({ error: 'Failed to update work entry' });
             }
 
             // Return updated work entry with client name
-            db.get(
-              `SELECT we.id, we.client_id, we.hours, we.description, we.date, 
+            db.queryOne(
+              `SELECT we.id, we.client_id, we.hours::float8 AS hours, we.description, we.date::text AS date,
                       we.created_at, we.updated_at, c.name as client_name
                FROM work_entries we
-               JOIN clients c ON we.client_id = c.id
-               WHERE we.id = ?`,
-              [workEntryId],
+               JOIN clients c ON we.client_id = c.id AND we.user_email = c.user_email
+               WHERE we.id = $1 AND we.user_email = $2`,
+              [workEntryId, req.userEmail],
               (err, row) => {
                 if (err) {
                   console.error('Database error:', err);
@@ -268,8 +269,8 @@ router.delete('/:id', (req, res) => {
   const db = getDatabase();
   
   // Check if work entry exists and belongs to user
-  db.get(
-    'SELECT id FROM work_entries WHERE id = ? AND user_email = ?',
+  db.queryOne(
+    'SELECT id FROM work_entries WHERE id = $1 AND user_email = $2',
     [workEntryId, req.userEmail],
     (err, row) => {
       if (err) {
@@ -282,10 +283,10 @@ router.delete('/:id', (req, res) => {
       }
       
       // Delete work entry
-      db.run(
-        'DELETE FROM work_entries WHERE id = ? AND user_email = ?',
+      db.query(
+        'DELETE FROM work_entries WHERE id = $1 AND user_email = $2',
         [workEntryId, req.userEmail],
-        function(err) {
+        (err) => {
           if (err) {
             console.error('Database error:', err);
             return res.status(500).json({ error: 'Failed to delete work entry' });

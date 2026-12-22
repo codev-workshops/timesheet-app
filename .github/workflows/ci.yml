@@ -67,6 +67,20 @@ jobs:
   e2e:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: timesheet
+          POSTGRES_DB: timesheet
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U timesheet -d timesheet"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -85,3 +99,5 @@ jobs:
         working-directory: e2e
       - run: npm run test:e2e
         working-directory: e2e
+        env:
+          E2E_DATABASE_URL: postgres://timesheet@127.0.0.1:${{ job.services.postgres.ports[5432] }}/timesheet

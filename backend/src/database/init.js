@@ -1,134 +1,47 @@
-const sqlite3 = require('sqlite3').verbose();
-const fs = require('node:fs');
-const path = require('path');
+const { Pool } = require('pg');
 const { config } = require('../config');
+const { runMigrations } = require('./migrate');
 
-let db = null;
-let isClosing = false;
-let isClosed = false;
+let pool;
+let closing;
+
+function getPool() {
+  if (!pool) {
+    pool = new Pool({ connectionString: config.databaseUrl, connectionTimeoutMillis: 5000 });
+    pool.on('error', (error) => console.error('PostgreSQL pool error:', error));
+  }
+  return pool;
+}
 
 function getDatabase() {
-  if (!db) {
-    // Reset state when creating a new database connection
-    isClosing = false;
-    isClosed = false;
-    const databasePath = config.databasePath;
-    if (databasePath !== ':memory:') {
-      fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+  const db = getPool();
+  return {
+    query: db.query.bind(db),
+    queryOne(sql, values, callback) {
+      db.query(sql, values, (error, result) => callback(error, result?.rows[0] ?? null));
+    },
+    queryRows(sql, values, callback) {
+      db.query(sql, values, (error, result) => callback(error, result?.rows));
     }
-    db = new sqlite3.Database(databasePath, (err) => {
-      if (err) {
-        console.error('Error opening database:', err);
-        throw err;
-      }
-      console.log(databasePath === ':memory:'
-        ? 'Connected to SQLite in-memory database'
-        : 'Connected to SQLite file database');
-    });
-  }
-  return db;
+  };
 }
 
 async function initializeDatabase() {
-  const database = getDatabase();
-  
-  return new Promise((resolve, reject) => {
-    database.serialize(() => {
-      database.run('PRAGMA foreign_keys = ON');
-
-      // Create users table
-      database.run(`
-        CREATE TABLE IF NOT EXISTS users (
-          email TEXT PRIMARY KEY,
-          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        )
-      `);
-
-      // Create clients table
-      database.run(`
-        CREATE TABLE IF NOT EXISTS clients (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          name TEXT NOT NULL,
-          description TEXT,
-          department TEXT,
-          email TEXT,
-          user_email TEXT NOT NULL,
-          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE
-        )
-      `);
-
-      // Create work_entries table
-      database.run(`
-        CREATE TABLE IF NOT EXISTS work_entries (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          client_id INTEGER NOT NULL,
-          user_email TEXT NOT NULL,
-          hours DECIMAL(5,2) NOT NULL,
-          description TEXT,
-          date DATE NOT NULL,
-          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE,
-          FOREIGN KEY (user_email) REFERENCES users (email) ON DELETE CASCADE
-        )
-      `);
-
-      // Create indexes for better performance
-      database.run(`CREATE INDEX IF NOT EXISTS idx_clients_user_email ON clients (user_email)`);
-      database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_client_id ON work_entries (client_id)`);
-      database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_user_email ON work_entries (user_email)`);
-      database.run(`CREATE INDEX IF NOT EXISTS idx_work_entries_date ON work_entries (date)`);
-
-      console.log('Database tables created successfully');
-      resolve();
-    });
-  });
+  if (config.migrateOnStart) {
+    await runMigrations(getPool());
+  } else {
+    await getPool().query('SELECT 1');
+  }
 }
 
 function closeDatabase() {
-  return new Promise((resolve, reject) => {
-    if (isClosed) {
-      // Already closed, resolve immediately
-      resolve();
-      return;
-    }
-    
-    if (isClosing) {
-      // Currently closing, wait for it to complete
-      const checkClosed = setInterval(() => {
-        if (isClosed) {
-          clearInterval(checkClosed);
-          resolve();
-        }
-      }, 10);
-      return;
-    }
-    
-    if (!db) {
-      // No database connection, resolve immediately
-      resolve();
-      return;
-    }
-    
-    isClosing = true;
-    db.close((err) => {
-      isClosed = true;
-      isClosing = false;
-      db = null;
-      if (err) {
-        console.error('Error closing database:', err);
-      } else {
-        console.log('Database connection closed');
-      }
-      resolve();
-    });
+  if (closing) return closing;
+  if (!pool) return Promise.resolve();
+  closing = pool.end().finally(() => {
+    pool = undefined;
+    closing = undefined;
   });
+  return closing;
 }
 
-module.exports = {
-  getDatabase,
-  initializeDatabase,
-  closeDatabase
-};
+module.exports = { getDatabase, getPool, initializeDatabase, closeDatabase };

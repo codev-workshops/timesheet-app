@@ -24,8 +24,8 @@ describe('Auth Routes', () => {
 
   beforeEach(() => {
     mockDb = {
-      get: jest.fn(),
-      run: jest.fn()
+      queryOne: jest.fn(),
+      query: jest.fn()
     };
     getDatabase.mockReturnValue(mockDb);
   });
@@ -41,7 +41,7 @@ describe('Auth Routes', () => {
         created_at: '2024-01-01T00:00:00.000Z'
       };
 
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, existingUser);
       });
 
@@ -56,12 +56,12 @@ describe('Auth Routes', () => {
     });
 
     test('should create new user on first login', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, null); // User doesn't exist
       });
 
-      mockDb.run.mockImplementation(function(query, params, callback) {
-        callback.call(this, null);
+      mockDb.query.mockImplementation((query, params, callback) => {
+        callback(null, { rows: [{ created_at: '2024-01-01T00:00:00.000Z' }], rowCount: 1 });
       });
 
       const response = await request(app)
@@ -74,8 +74,8 @@ describe('Auth Routes', () => {
       const token = jwt.verify(response.body.token, config.jwtSecret);
       expect(token.sub).toBe('newuser@example.com');
       expect(token.exp - token.iat).toBe(24 * 60 * 60);
-      expect(mockDb.run).toHaveBeenCalledWith(
-        'INSERT INTO users (email) VALUES (?)',
+      expect(mockDb.query).toHaveBeenCalledWith(
+        'INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO NOTHING RETURNING created_at',
         ['newuser@example.com'],
         expect.any(Function)
       );
@@ -100,7 +100,7 @@ describe('Auth Routes', () => {
     });
 
     test('should handle database error when checking user', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
 
@@ -113,11 +113,11 @@ describe('Auth Routes', () => {
     });
 
     test('should handle database error when creating user', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, null);
       });
 
-      mockDb.run.mockImplementation((query, params, callback) => {
+      mockDb.query.mockImplementation((query, params, callback) => {
         callback(new Error('Insert failed'));
       });
 
@@ -150,7 +150,7 @@ describe('Auth Routes', () => {
         created_at: '2024-01-01T00:00:00.000Z'
       };
 
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, user);
       });
 
@@ -171,7 +171,7 @@ describe('Auth Routes', () => {
     });
 
     test('should return 404 if user not found', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, null);
       });
 
@@ -184,7 +184,7 @@ describe('Auth Routes', () => {
     });
 
     test('should handle database error', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
 

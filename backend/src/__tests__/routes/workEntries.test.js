@@ -27,9 +27,9 @@ describe('Work Entry Routes', () => {
 
   beforeEach(() => {
     mockDb = {
-      all: jest.fn(),
-      get: jest.fn(),
-      run: jest.fn()
+      queryRows: jest.fn(),
+      queryOne: jest.fn(),
+      query: jest.fn()
     };
     getDatabase.mockReturnValue(mockDb);
   });
@@ -45,7 +45,7 @@ describe('Work Entry Routes', () => {
         { id: 2, client_id: 2, hours: 3, description: 'Work 2', date: '2024-01-02', client_name: 'Client B' }
       ];
 
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         callback(null, mockEntries);
       });
 
@@ -56,15 +56,15 @@ describe('Work Entry Routes', () => {
     });
 
     test('should filter by client ID when provided', async () => {
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         expect(params).toEqual(['test@example.com', 1]);
         callback(null, []);
       });
 
       await request(app).get('/api/work-entries?clientId=1');
 
-      expect(mockDb.all).toHaveBeenCalledWith(
-        expect.stringContaining('AND we.client_id = ?'),
+      expect(mockDb.queryRows).toHaveBeenCalledWith(
+        expect.stringContaining('AND we.client_id = $2'),
         ['test@example.com', 1],
         expect.any(Function)
       );
@@ -78,7 +78,7 @@ describe('Work Entry Routes', () => {
     });
 
     test('should handle database error', async () => {
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
 
@@ -93,7 +93,7 @@ describe('Work Entry Routes', () => {
     test('should return specific work entry', async () => {
       const mockEntry = { id: 1, client_id: 1, hours: 5, description: 'Work', client_name: 'Client A' };
 
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, mockEntry);
       });
 
@@ -104,7 +104,7 @@ describe('Work Entry Routes', () => {
     });
 
     test('should return 404 if work entry not found', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, null);
       });
 
@@ -131,7 +131,7 @@ describe('Work Entry Routes', () => {
         date: '2024-01-15'
       };
 
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         if (query.includes('clients')) {
           callback(null, { id: 1 }); // Client exists
         } else {
@@ -139,9 +139,8 @@ describe('Work Entry Routes', () => {
         }
       });
 
-      mockDb.run.mockImplementation(function(query, params, callback) {
-        this.lastID = 1;
-        callback.call(this, null);
+      mockDb.query.mockImplementation((query, params, callback) => {
+        callback(null, { rows: [{ id: 1 }], rowCount: 1 });
       });
 
       const response = await request(app)
@@ -153,7 +152,7 @@ describe('Work Entry Routes', () => {
     });
 
     test('should return 400 if client not found', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, null); // Client doesn't exist
       });
 
@@ -202,11 +201,11 @@ describe('Work Entry Routes', () => {
     });
 
     test('should handle database error on insert', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, { id: 1 });
       });
 
-      mockDb.run.mockImplementation((query, params, callback) => {
+      mockDb.query.mockImplementation((query, params, callback) => {
         callback(new Error('Insert failed'));
       });
 
@@ -225,7 +224,7 @@ describe('Work Entry Routes', () => {
 
   describe('PUT /api/work-entries/:id', () => {
     test('should update work entry hours', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         if (query.includes('work_entries we')) {
           callback(null, { id: 1, hours: 8, client_name: 'Client A' });
         } else {
@@ -233,7 +232,7 @@ describe('Work Entry Routes', () => {
         }
       });
 
-      mockDb.run.mockImplementation((query, params, callback) => {
+      mockDb.query.mockImplementation((query, params, callback) => {
         callback(null);
       });
 
@@ -246,11 +245,11 @@ describe('Work Entry Routes', () => {
     });
 
     test('should update work entry client', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, { id: 1 });
       });
 
-      mockDb.run.mockImplementation((query, params, callback) => {
+      mockDb.query.mockImplementation((query, params, callback) => {
         callback(null);
       });
 
@@ -262,7 +261,7 @@ describe('Work Entry Routes', () => {
     });
 
     test('should return 404 if work entry not found', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, null);
       });
 
@@ -292,7 +291,7 @@ describe('Work Entry Routes', () => {
     });
 
     test('should return 400 if new client not found', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         if (query.includes('work_entries')) {
           callback(null, { id: 1 });
         } else {
@@ -311,11 +310,11 @@ describe('Work Entry Routes', () => {
 
   describe('DELETE /api/work-entries/:id', () => {
     test('should delete existing work entry', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, { id: 1 });
       });
 
-      mockDb.run.mockImplementation((query, params, callback) => {
+      mockDb.query.mockImplementation((query, params, callback) => {
         callback(null);
       });
 
@@ -326,7 +325,7 @@ describe('Work Entry Routes', () => {
     });
 
     test('should return 404 if work entry not found', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, null);
       });
 
@@ -344,11 +343,11 @@ describe('Work Entry Routes', () => {
     });
 
     test('should handle database delete error', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, { id: 1 });
       });
 
-      mockDb.run.mockImplementation((query, params, callback) => {
+      mockDb.query.mockImplementation((query, params, callback) => {
         callback(new Error('Delete failed'));
       });
 
@@ -359,7 +358,7 @@ describe('Work Entry Routes', () => {
     });
 
     test('should handle database error when checking work entry existence', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
 
@@ -372,7 +371,7 @@ describe('Work Entry Routes', () => {
 
   describe('GET /api/work-entries/:id - Error Handling', () => {
     test('should handle database error when fetching single work entry', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
 
@@ -385,7 +384,7 @@ describe('Work Entry Routes', () => {
 
   describe('POST /api/work-entries - Error Handling', () => {
     test('should handle database error when verifying client', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
 
@@ -403,7 +402,7 @@ describe('Work Entry Routes', () => {
 
     test('should handle error retrieving work entry after creation', async () => {
       let getCallCount = 0;
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         getCallCount++;
         if (getCallCount === 1) {
           callback(null, { id: 1 });
@@ -412,9 +411,8 @@ describe('Work Entry Routes', () => {
         }
       });
 
-      mockDb.run.mockImplementation(function(query, params, callback) {
-        this.lastID = 1;
-        callback.call(this, null);
+      mockDb.query.mockImplementation((query, params, callback) => {
+        callback(null, { rows: [{ id: 1 }], rowCount: 1 });
       });
 
       const response = await request(app)
@@ -432,7 +430,7 @@ describe('Work Entry Routes', () => {
 
   describe('PUT /api/work-entries/:id - Error Handling', () => {
     test('should handle database error when checking work entry existence', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
 
@@ -446,7 +444,7 @@ describe('Work Entry Routes', () => {
 
     test('should handle database error when verifying new client in update', async () => {
       let callCount = 0;
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callCount++;
         if (callCount === 1) {
           callback(null, { id: 1 });
@@ -464,11 +462,11 @@ describe('Work Entry Routes', () => {
     });
 
     test('should handle database error during update', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, { id: 1 });
       });
 
-      mockDb.run.mockImplementation((query, params, callback) => {
+      mockDb.query.mockImplementation((query, params, callback) => {
         callback(new Error('Update failed'));
       });
 
@@ -482,7 +480,7 @@ describe('Work Entry Routes', () => {
 
     test('should handle error retrieving work entry after update', async () => {
       let getCallCount = 0;
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         getCallCount++;
         if (getCallCount === 1) {
           callback(null, { id: 1 });
@@ -491,7 +489,7 @@ describe('Work Entry Routes', () => {
         }
       });
 
-      mockDb.run.mockImplementation((query, params, callback) => {
+      mockDb.query.mockImplementation((query, params, callback) => {
         callback(null);
       });
 
@@ -504,7 +502,7 @@ describe('Work Entry Routes', () => {
     });
 
     test('should update work entry date', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         if (query.includes('work_entries we')) {
           callback(null, { id: 1, date: '2024-02-01', client_name: 'Client A' });
         } else {
@@ -512,7 +510,7 @@ describe('Work Entry Routes', () => {
         }
       });
 
-      mockDb.run.mockImplementation((query, params, callback) => {
+      mockDb.query.mockImplementation((query, params, callback) => {
         callback(null);
       });
 
@@ -525,7 +523,7 @@ describe('Work Entry Routes', () => {
     });
 
     test('should update work entry description', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         if (query.includes('work_entries we')) {
           callback(null, { id: 1, description: 'New description', client_name: 'Client A' });
         } else {
@@ -533,7 +531,7 @@ describe('Work Entry Routes', () => {
         }
       });
 
-      mockDb.run.mockImplementation((query, params, callback) => {
+      mockDb.query.mockImplementation((query, params, callback) => {
         callback(null);
       });
 
@@ -545,7 +543,7 @@ describe('Work Entry Routes', () => {
     });
 
     test('should update description to null when empty string provided', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         if (query.includes('work_entries we')) {
           callback(null, { id: 1, description: null, client_name: 'Client A' });
         } else {
@@ -553,7 +551,7 @@ describe('Work Entry Routes', () => {
         }
       });
 
-      mockDb.run.mockImplementation((query, params, callback) => {
+      mockDb.query.mockImplementation((query, params, callback) => {
         callback(null);
       });
 
@@ -565,7 +563,7 @@ describe('Work Entry Routes', () => {
     });
 
     test('should update multiple fields at once', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         if (query.includes('work_entries we')) {
           callback(null, { id: 1, hours: 10, description: 'Updated', date: '2024-03-01', client_name: 'Client A' });
         } else {
@@ -573,7 +571,7 @@ describe('Work Entry Routes', () => {
         }
       });
 
-      mockDb.run.mockImplementation((query, params, callback) => {
+      mockDb.query.mockImplementation((query, params, callback) => {
         callback(null);
       });
 

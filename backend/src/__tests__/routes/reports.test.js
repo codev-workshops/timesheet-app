@@ -43,8 +43,8 @@ describe('Report Routes', () => {
 
   beforeEach(() => {
     mockDb = {
-      all: jest.fn(),
-      get: jest.fn()
+      queryRows: jest.fn(),
+      queryOne: jest.fn()
     };
     getDatabase.mockReturnValue(mockDb);
     
@@ -66,11 +66,11 @@ describe('Report Routes', () => {
         { id: 2, hours: 3.0, description: 'Work 2', date: '2024-01-02' }
       ];
 
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, mockClient);
       });
 
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         callback(null, mockWorkEntries);
       });
 
@@ -86,11 +86,11 @@ describe('Report Routes', () => {
     test('should return report with zero hours for client with no entries', async () => {
       const mockClient = { id: 1, name: 'Empty Client' };
 
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, mockClient);
       });
 
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         callback(null, []);
       });
 
@@ -102,7 +102,7 @@ describe('Report Routes', () => {
     });
 
     test('should return 404 if client not found', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, null);
       });
 
@@ -120,7 +120,7 @@ describe('Report Routes', () => {
     });
 
     test('should handle database error when fetching client', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
 
@@ -131,11 +131,11 @@ describe('Report Routes', () => {
     });
 
     test('should handle database error when fetching work entries', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, { id: 1, name: 'Test Client' });
       });
 
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
 
@@ -146,19 +146,19 @@ describe('Report Routes', () => {
     });
 
     test('should filter work entries by user email', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, { id: 1, name: 'Test Client' });
       });
 
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         expect(params).toEqual([1, 'test@example.com']);
         callback(null, []);
       });
 
       await request(app).get('/api/reports/client/1');
 
-      expect(mockDb.all).toHaveBeenCalledWith(
-        expect.stringContaining('WHERE client_id = ? AND user_email = ?'),
+      expect(mockDb.queryRows).toHaveBeenCalledWith(
+        expect.stringContaining('WHERE client_id = $1 AND user_email = $2'),
         [1, 'test@example.com'],
         expect.any(Function)
       );
@@ -174,7 +174,7 @@ describe('Report Routes', () => {
     });
 
     test('should return 404 if client not found', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, null);
       });
 
@@ -185,7 +185,7 @@ describe('Report Routes', () => {
     });
 
     test('should handle database error when fetching client', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
 
@@ -196,11 +196,11 @@ describe('Report Routes', () => {
     });
 
     test('should handle database error when fetching work entries', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, { id: 1, name: 'Test Client' });
       });
 
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
 
@@ -220,7 +220,7 @@ describe('Report Routes', () => {
     });
 
     test('should return 404 if client not found', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, null);
       });
 
@@ -231,7 +231,7 @@ describe('Report Routes', () => {
     });
 
     test('should handle database error', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
 
@@ -244,19 +244,19 @@ describe('Report Routes', () => {
 
   describe('Data Isolation', () => {
     test('should only return data for authenticated user', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         expect(params).toContain('test@example.com');
         callback(null, { id: 1, name: 'Test Client' });
       });
 
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         expect(params).toContain('test@example.com');
         callback(null, []);
       });
 
       await request(app).get('/api/reports/client/1');
 
-      expect(mockDb.get).toHaveBeenCalledWith(
+      expect(mockDb.queryOne).toHaveBeenCalledWith(
         expect.any(String),
         expect.arrayContaining(['test@example.com']),
         expect.any(Function)
@@ -266,11 +266,11 @@ describe('Report Routes', () => {
 
   describe('Hours Calculation', () => {
     test('should correctly sum decimal hours', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, { id: 1, name: 'Test Client' });
       });
 
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         callback(null, [
           { hours: 2.5 },
           { hours: 3.75 },
@@ -284,11 +284,11 @@ describe('Report Routes', () => {
     });
 
     test('should handle integer hours', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, { id: 1, name: 'Test Client' });
       });
 
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         callback(null, [
           { hours: 8 },
           { hours: 4 }
@@ -308,11 +308,11 @@ describe('Report Routes', () => {
         { date: '2024-01-01', hours: 5, description: 'Work 1', created_at: '2024-01-01' }
       ];
 
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, mockClient);
       });
 
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         callback(null, mockWorkEntries);
       });
 
@@ -330,11 +330,11 @@ describe('Report Routes', () => {
     test('should verify CSV export calls correct database queries', async () => {
       const mockClient = { id: 1, name: 'Test Client' };
 
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, mockClient);
       });
 
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         callback(null, []);
       });
 
@@ -345,7 +345,7 @@ describe('Report Routes', () => {
 
       await request(app).get('/api/reports/export/csv/1');
 
-      expect(mockDb.get).toHaveBeenCalledWith(
+      expect(mockDb.queryOne).toHaveBeenCalledWith(
         expect.stringContaining('SELECT id, name FROM clients'),
         expect.arrayContaining([1, 'test@example.com']),
         expect.any(Function)
@@ -358,11 +358,11 @@ describe('Report Routes', () => {
         { date: '2024-01-01', hours: 5, description: 'Work 1', created_at: '2024-01-01' }
       ];
 
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, mockClient);
       });
 
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         callback(null, mockWorkEntries);
       });
 
@@ -382,11 +382,11 @@ describe('Report Routes', () => {
       const mockClient = { id: 1, name: 'Test Client' };
       const mockWorkEntries = [];
 
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, mockClient);
       });
 
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         callback(null, mockWorkEntries);
       });
 
@@ -406,11 +406,11 @@ describe('Report Routes', () => {
 
   describe('PDF Export Success Path', () => {
     test('should handle database error when fetching work entries for PDF', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, { id: 1, name: 'Test Client' });
       });
 
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
 
@@ -421,17 +421,17 @@ describe('Report Routes', () => {
     });
 
     test('should verify PDF export calls correct database queries', async () => {
-      mockDb.get.mockImplementation((query, params, callback) => {
+      mockDb.queryOne.mockImplementation((query, params, callback) => {
         callback(null, { id: 1, name: 'Test Client' });
       });
 
-      mockDb.all.mockImplementation((query, params, callback) => {
+      mockDb.queryRows.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
 
       await request(app).get('/api/reports/export/pdf/1');
 
-      expect(mockDb.get).toHaveBeenCalledWith(
+      expect(mockDb.queryOne).toHaveBeenCalledWith(
         expect.stringContaining('SELECT id, name FROM clients'),
         expect.arrayContaining([1, 'test@example.com']),
         expect.any(Function)
