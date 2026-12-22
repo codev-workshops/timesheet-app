@@ -95,7 +95,7 @@ const openapiSpec = {
         required: ['email', 'createdAt'],
         properties: {
           email: { type: 'string', format: 'email', example: 'alice@example.com' },
-          createdAt: { type: 'string', format: 'date-time', example: '2026-01-15T10:00:00.000Z' }
+          createdAt: { type: 'string', example: '2026-01-15 10:00:00' }
         }
       },
       ClientInput: {
@@ -127,9 +127,9 @@ const openapiSpec = {
           description: { type: 'string', nullable: true, example: 'Enterprise software client' },
           department: { type: 'string', nullable: true, example: 'Engineering' },
           email: { type: 'string', format: 'email', nullable: true, example: 'billing@acme.example.com' },
-          archived_at: { type: 'string', format: 'date-time', nullable: true, example: null },
-          created_at: { type: 'string', format: 'date-time', example: '2026-01-15 10:00:00' },
-          updated_at: { type: 'string', format: 'date-time', example: '2026-01-15 10:00:00' }
+          archived_at: { type: 'string', nullable: true, example: null },
+          created_at: { type: 'string', example: '2026-01-15 10:00:00' },
+          updated_at: { type: 'string', example: '2026-01-15 10:00:00' }
         }
       },
       WorkEntryInput: {
@@ -137,7 +137,7 @@ const openapiSpec = {
         required: ['clientId', 'hours', 'date'],
         properties: {
           clientId: { type: 'integer', minimum: 1, example: 1 },
-          hours: { type: 'number', exclusiveMinimum: 0, maximum: 24, example: 4.5 },
+          hours: { type: 'number', minimum: 0, exclusiveMinimum: true, maximum: 24, example: 4.5 },
           description: { type: 'string', maxLength: 1000, example: 'Implemented OpenAPI specification and Swagger UI' },
           date: { type: 'string', format: 'date', example: '2026-01-15' }
         }
@@ -147,7 +147,7 @@ const openapiSpec = {
         minProperties: 1,
         properties: {
           clientId: { type: 'integer', minimum: 1, example: 1 },
-          hours: { type: 'number', exclusiveMinimum: 0, maximum: 24, example: 6.0 },
+          hours: { type: 'number', minimum: 0, exclusiveMinimum: true, maximum: 24, example: 6.0 },
           description: { type: 'string', maxLength: 1000, example: 'Updated API documentation and parity tests' },
           date: { type: 'string', format: 'date', example: '2026-01-16' }
         }
@@ -172,10 +172,10 @@ const openapiSpec = {
           hours: { type: 'number', example: 4.5 },
           description: { type: 'string', nullable: true, example: 'Implemented OpenAPI specification and Swagger UI' },
           date: { type: 'string', format: 'date', example: '2026-01-15' },
-          category: { type: 'string', enum: WORK_ENTRY_CATEGORIES, nullable: true, example: 'development' },
+          category: { type: 'string', enum: [...WORK_ENTRY_CATEGORIES, null], nullable: true, example: 'development' },
           summary: { type: 'string', nullable: true, example: 'Added OpenAPI spec and Swagger UI.' },
-          created_at: { type: 'string', format: 'date-time', example: '2026-01-15 14:00:00' },
-          updated_at: { type: 'string', format: 'date-time', example: '2026-01-15 14:00:00' },
+          created_at: { type: 'string', example: '2026-01-15 14:00:00' },
+          updated_at: { type: 'string', example: '2026-01-15 14:00:00' },
           client_name: { type: 'string', example: 'Acme Corp' }
         }
       },
@@ -222,8 +222,8 @@ const openapiSpec = {
           client_id: { type: 'integer', example: 1 },
           start_date: { type: 'string', format: 'date', example: '2026-02-01' },
           status: { type: 'string', enum: PROJECT_STATUSES, example: 'active' },
-          created_at: { type: 'string', format: 'date-time', example: '2026-01-15 10:00:00' },
-          updated_at: { type: 'string', format: 'date-time', example: '2026-01-15 10:00:00' },
+          created_at: { type: 'string', example: '2026-01-15 10:00:00' },
+          updated_at: { type: 'string', example: '2026-01-15 10:00:00' },
           client_name: { type: 'string', example: 'Acme Corp' }
         }
       },
@@ -235,8 +235,8 @@ const openapiSpec = {
           hours: { type: 'number', example: 4.5 },
           description: { type: 'string', nullable: true, example: 'Implemented OpenAPI specification' },
           date: { type: 'string', format: 'date', example: '2026-01-15' },
-          created_at: { type: 'string', format: 'date-time', example: '2026-01-15 14:00:00' },
-          updated_at: { type: 'string', format: 'date-time', example: '2026-01-15 14:00:00' }
+          created_at: { type: 'string', example: '2026-01-15 14:00:00' },
+          updated_at: { type: 'string', example: '2026-01-15 14:00:00' }
         }
       },
       ClientReport: {

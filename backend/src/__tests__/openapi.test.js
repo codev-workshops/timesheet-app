@@ -82,6 +82,9 @@ describe('OpenAPI specification and Swagger UI', () => {
     expect(openapiSpec.security).toEqual([{ UserEmailAuth: [] }]);
     expect(openapiSpec.paths['/api/auth/login'].post.security).toEqual([]);
     expect(openapiSpec.paths['/health'].get.security).toEqual([]);
+    expect(openapiSpec.components.schemas.WorkEntryInput.properties.hours.exclusiveMinimum).toBe(true);
+    expect(openapiSpec.components.schemas.UpdateWorkEntryInput.properties.hours.exclusiveMinimum).toBe(true);
+    expect(openapiSpec.components.schemas.WorkEntry.properties.category.enum).toContain(null);
   });
 
   test('every mounted Express route exists in the OpenAPI spec and vice versa', () => {
