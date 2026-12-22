@@ -65,8 +65,10 @@ The server applies migrations at startup. For a separate migration step, run
 
 ## Authentication
 
-Send the user's email to `POST /api/auth/login` and use the returned `token` for authenticated requests.
-Tokens expire after 24 hours. Email-only login does not prove ownership of the email address.
+Production requires OIDC with PKCE. Start sign-in at `GET /api/auth/oidc/start`;
+the callback verifies the ID token and the frontend exchanges the protected
+session cookie for an app JWT. Only `AUTH_MODE=dev` accepts an email at
+`POST /api/auth/login`. App tokens expire after 24 hours.
 
 Example:
 ```
@@ -106,6 +108,6 @@ Authorization: Bearer <token>
 ## Observability
 
 - `GET /healthz` returns liveness without checking the database; `GET /health` is an alias.
-- `GET /readyz` returns 503 if PostgreSQL is unavailable or shutdown is draining connections.
+- `GET /readyz` returns 503 if PostgreSQL or configured Redis is unavailable or shutdown is draining connections.
 - `GET /metrics` exposes Prometheus metrics.
 - `LOG_LEVEL` controls Pino logging (default: `info`). Logs are pretty-printed only in development.

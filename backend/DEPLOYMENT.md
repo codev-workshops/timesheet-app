@@ -8,10 +8,9 @@ Provision a PostgreSQL database and supply its connection URL through
 run `npm run migrate` before starting the app with `MIGRATE_ON_START=false`.
 
 ### Authentication Security
-- Email-only authentication assumes trusted network environment
-- No password protection - anyone with a valid company email can access
-- Consider integrating with company SSO for production use
-- JWT tokens expire after 24 hours
+Production requires OIDC, an explicit CORS allowlist, and a shared Redis
+instance for rate limiting. See the root README for Kubernetes and OIDC setup.
+JWT tokens expire after 24 hours.
 
 ## Environment Configuration
 
@@ -30,9 +29,15 @@ JWT_SECRET=$(openssl rand -base64 32)
 ```bash
 NODE_ENV=production
 PORT=3001
-FRONTEND_URL=https://your-frontend-domain.com
+CORS_ORIGINS=https://your-frontend-domain.com
 JWT_SECRET=your-generated-secret-key-here
 DATABASE_URL=postgres://user:password@database.example.com:5432/timesheet
+REDIS_URL=rediss://redis.example.com:6379
+AUTH_MODE=oidc
+OIDC_ISSUER_URL=https://identity.example.com
+OIDC_CLIENT_ID=timesheet
+OIDC_CLIENT_SECRET=your-oidc-client-secret
+OIDC_REDIRECT_URI=https://your-frontend-domain.com/api/auth/oidc/callback
 ```
 
 ## Production Deployment Steps

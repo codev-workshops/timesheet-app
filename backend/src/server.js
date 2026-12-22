@@ -3,7 +3,6 @@ const cors = require('cors');
 const path = require('node:path');
 const helmet = require('helmet');
 const pinoHttp = require('pino-http');
-const rateLimit = require('express-rate-limit');
 const { config } = require('./config');
 const { logger } = require('./logger');
 
@@ -16,13 +15,21 @@ const { initializeDatabase, closeDatabase } = require('./database/init');
 const { isDatabaseReady } = require('./database/readiness');
 const { errorHandler } = require('./middleware/errorHandler');
 const { trackRequestDuration, serveMetrics } = require('./middleware/metrics');
+const { limiter, isRateLimitReady, closeRateLimit } = require('./middleware/rateLimit');
 
 const app = express();
+app.set('trust proxy', config.trustProxy || false);
 let draining = false;
 
 app.use(trackRequestDuration);
 app.use(pinoHttp({
   logger,
+  serializers: {
+    req(req) {
+      const { query, ...safe } = req;
+      return { ...safe, url: req.url.split('?')[0] };
+    }
+  },
   customLogLevel(req, res, err) {
     if (err || res.statusCode >= 500) return 'error';
     if (res.statusCode >= 400) return 'warn';
@@ -31,22 +38,26 @@ app.use(pinoHttp({
 }));
 
 // Security middleware
-app.use(helmet(config.serveStatic ? {
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'"],
-      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-      fontSrc: ["'self'", "https://fonts.gstatic.com"],
-      imgSrc: ["'self'", "data:", "blob:"],
-      connectSrc: ["'self'"],
+app.use(helmet({
+  strictTransportSecurity: config.nodeEnv === 'production'
+    ? { maxAge: 31536000, includeSubDomains: true }
+    : false,
+  ...(config.serveStatic && {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+        fontSrc: ["'self'", "https://fonts.gstatic.com"],
+        imgSrc: ["'self'", "data:", "blob:"],
+        connectSrc: ["'self'"],
+      },
+      useDefaults: false,
     },
-    useDefaults: false,
-  },
-  crossOriginResourcePolicy: { policy: 'cross-origin' },
-  crossOriginOpenerPolicy: { policy: 'unsafe-none' },
-  strictTransportSecurity: false,
-} : {}));
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    crossOriginOpenerPolicy: { policy: 'unsafe-none' }
+  })
+}));
 app.use(cors({
   origin: config.corsOrigin,
   credentials: true
@@ -60,8 +71,9 @@ app.get('/healthz', liveness);
 app.get('/health', liveness);
 
 app.get('/readyz', async (req, res) => {
-  if (!draining && await isDatabaseReady() && !draining) {
-    return res.status(200).json({ status: 'OK' });
+  if (!draining) {
+    const ready = await Promise.all([isDatabaseReady(), isRateLimitReady()]);
+    if (ready.every(Boolean) && !draining) return res.status(200).json({ status: 'OK' });
   }
   res.status(503).json({ status: 'unavailable' });
 });
@@ -69,10 +81,6 @@ app.get('/readyz', async (req, res) => {
 app.get('/metrics', serveMetrics);
 
 // Rate limiting
-const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100 // limit each IP to 100 requests per windowMs
-});
 app.use(limiter);
 
 // Body parsing
@@ -122,6 +130,7 @@ async function startServer() {
 
     server.close(async (error) => {
       try {
+        closeRateLimit();
         await closeDatabase();
         if (error) throw error;
       } catch (shutdownError) {
@@ -138,6 +147,7 @@ async function startServer() {
 
 if (require.main === module) {
   startServer().catch((error) => {
+    closeRateLimit();
     logger.error({ err: error }, 'Failed to start server');
     process.exitCode = 1;
   });

@@ -37,7 +37,7 @@ class ApiClient {
     this.client.interceptors.response.use(
       (response: AxiosResponse) => response,
       (error) => {
-        if (error.response?.status === 401) {
+        if (error.response?.status === 401 && error.config?.url !== '/api/auth/oidc/session') {
           localStorage.removeItem(AUTH_TOKEN_KEY);
           window.location.href = '/login';
         }
@@ -49,6 +49,20 @@ class ApiClient {
   // Auth endpoints
   async login(email: string) {
     const response = await this.client.post<LoginResponse>('/api/auth/login', { email });
+    return response.data;
+  }
+
+  async getAuthMode() {
+    const response = await this.client.get<{ mode: 'dev' | 'oidc' }>('/api/auth/mode');
+    return response.data.mode;
+  }
+
+  getSsoLoginUrl() {
+    return `${API_BASE_URL}/api/auth/oidc/start`;
+  }
+
+  async completeSsoLogin() {
+    const response = await this.client.post<LoginResponse>('/api/auth/oidc/session');
     return response.data;
   }
 

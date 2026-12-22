@@ -7,7 +7,9 @@ function createLogger({ logLevel, nodeEnv }, destination) {
     redact: [
       'req.headers.authorization',
       'req.headers.cookie',
+      'req.headers.referer',
       'res.headers["set-cookie"]',
+      'res.headers.location',
       'err.body',
       'err._original',
       'err.detail'

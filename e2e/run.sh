@@ -12,4 +12,9 @@ if [[ -z "${E2E_BASE_URL:-}" && -z "${E2E_DATABASE_URL:-}" ]]; then
   export E2E_DATABASE_URL="postgres://timesheet:$POSTGRES_PASSWORD@$("${compose[@]}" port postgres 5432)/timesheet"
 fi
 
-npx playwright test "$@"
+if [[ -n "${E2E_AUTH_MODE:-}" || -n "${E2E_BASE_URL:-}" ]]; then
+  npx playwright test "$@"
+else
+  E2E_AUTH_MODE=dev npx playwright test "$@"
+  E2E_AUTH_MODE=oidc npx playwright test "$@"
+fi

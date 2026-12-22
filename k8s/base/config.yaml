@@ -8,3 +8,5 @@ data:
   SERVE_STATIC: "false"
   MIGRATE_ON_START: "false"
   LOG_LEVEL: info
+  AUTH_MODE: oidc
+  TRUST_PROXY: "1"

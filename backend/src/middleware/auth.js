@@ -2,11 +2,14 @@ const jwt = require('jsonwebtoken');
 const { config } = require('../config');
 const { emailSchema } = require('../validation/schemas');
 
-function issueToken(email) {
+const oidcIssuer = 'timesheet:oidc';
+
+function issueToken(email, mode = 'dev') {
   return jwt.sign({}, config.jwtSecret, {
     algorithm: 'HS256',
     subject: email,
-    expiresIn: '24h'
+    expiresIn: '24h',
+    ...(mode === 'oidc' && { issuer: oidcIssuer })
   });
 }
 
@@ -18,7 +21,10 @@ function authenticateUser(req, res, next) {
 
   let payload;
   try {
-    payload = jwt.verify(match[1], config.jwtSecret, { algorithms: ['HS256'] });
+    payload = jwt.verify(match[1], config.jwtSecret, {
+      algorithms: ['HS256'],
+      ...(config.authMode === 'oidc' && { issuer: oidcIssuer })
+    });
   } catch {
     return res.status(401).json({ error: 'Invalid or expired token' });
   }

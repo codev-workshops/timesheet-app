@@ -12,14 +12,32 @@ test.afterEach(async ({ page, request }) => {
   }
 });
 
-test('logs in, creates a client, logs work, and downloads its report', async ({ page }) => {
+const loginMode = process.env.E2E_AUTH_MODE ?? 'dev';
+test(`logs in with ${loginMode}, creates a client, logs work, and downloads its report`, async ({ page, request }) => {
   const client = 'Northwind Workshop';
   const description = 'Planning session';
 
   await page.goto('/');
-  await page.getByRole('textbox', { name: 'Email Address' }).fill(`workshop-${randomUUID()}@example.com`);
-  await page.getByRole('button', { name: 'Log In' }).click();
+  if (loginMode === 'oidc') {
+    await expect(page.getByRole('textbox', { name: 'Email Address' })).toHaveCount(0);
+    await expect((await request.post('/api/auth/login', { data: { email: 'blocked@example.com' } })).status()).toBe(404);
+    const authorization = page.waitForRequest((req) =>
+      new URL(req.url()).searchParams.get('code_challenge_method') === 'S256', { timeout: 10000 });
+    await page.getByRole('link', { name: 'Sign in with SSO' }).click();
+    const url = new URL((await authorization).url());
+    expect(url.searchParams.get('response_type')).toBe('code');
+    expect(url.searchParams.get('code_challenge')).toBeTruthy();
+    expect(url.searchParams.get('nonce')).toBeTruthy();
+  } else {
+    await page.getByRole('textbox', { name: 'Email Address' }).fill(`workshop-${randomUUID()}@example.com`);
+    await page.getByRole('button', { name: 'Log In' }).click();
+  }
   await expect(page).toHaveURL(/\/dashboard$/);
+  if (loginMode === 'oidc' && !process.env.E2E_BASE_URL) {
+    const token = await page.evaluate(() => window.localStorage.getItem('authToken'));
+    const response = await request.get('/api/auth/me', { headers: { Authorization: `Bearer ${token}` } });
+    expect((await response.json()).user.email).toBe('oidc-workshop@example.com');
+  }
   await page.reload();
   await expect(page).toHaveURL(/\/dashboard$/);
 

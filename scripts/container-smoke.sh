@@ -6,6 +6,11 @@ export APP_IMAGE="${1:-timesheet-app:smoke}"
 export JWT_SECRET="$(openssl rand -hex 32)"
 export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
 export APP_PORT=0 POSTGRES_PORT=0 MIGRATE_ON_START=true
+export APP_NODE_ENV=production AUTH_MODE=oidc
+export CORS_ORIGINS=https://allowed.example.com
+export OIDC_ISSUER_URL=https://issuer.example.com OIDC_CLIENT_ID=smoke-client
+export OIDC_CLIENT_SECRET="$(openssl rand -hex 24)"
+export OIDC_REDIRECT_URI=https://allowed.example.com/api/auth/oidc/callback
 compose=(docker compose -f "$repo_root/docker-compose.yml" -p "timesheet-smoke-$$")
 
 cleanup() {
@@ -26,6 +31,12 @@ for probe in healthz readyz; do
   [[ "$health_code" == 200 ]]
   printf 'PASS GET /%s -> %s\n' "$probe" "$health_code"
 done
+headers="$(curl -fsS --max-time 5 -D - -o /dev/null -H 'Origin: https://allowed.example.com' "$base_url/healthz")"
+grep -qi '^strict-transport-security: max-age=31536000; includeSubDomains[[:space:]]*$' <<< "$headers"
+grep -qi '^access-control-allow-origin: https://allowed\.example\.com[[:space:]]*$' <<< "$headers"
+headers="$(curl -fsS --max-time 5 -D - -o /dev/null -H 'Origin: https://denied.example.com' "$base_url/healthz")"
+if grep -qi '^access-control-allow-origin:' <<< "$headers"; then exit 1; fi
+printf 'PASS production HSTS and allowed/denied CORS origins\n'
 
 index="$(curl -fsS --max-time 5 "$base_url/")"
 [[ "$index" == *'<div id="root"></div>'* ]]

@@ -8,14 +8,12 @@ A full-stack web application for tracking and reporting employee hourly work acr
 The backend stores data in PostgreSQL. The local Compose stack persists data in a named volume.
 
 ### Authentication
-- Email-only authentication with JWT tokens
-- No password required - assumes trusted internal network
-- Anyone with a valid email can create an account and log in
-- Consider integrating with company SSO for production use
+- Production requires company SSO via OIDC. The app issues a JWT only after verifying the provider's ID token and verified email claim.
+- Local development and tests can use email-only sign-in with `AUTH_MODE=dev`. This mode does not prove email ownership and cannot be enabled in production.
 
 ## Features
 
-- ✅ User authentication (email-based with JWT tokens)
+- ✅ User authentication (OIDC SSO with app JWTs, or dev-only email sign-in)
 - ✅ Add, edit, and delete clients
 - ✅ Add, edit, and delete hourly work entries for each client
 - ✅ View hourly reports for each client
@@ -130,8 +128,10 @@ local Compose database, `postgres://timesheet:<password>@127.0.0.1:5432/timeshee
 Versioned migrations in `backend/migrations/` run before the server listens.
 To manage them separately, run `npm run migrate` in `backend/` and set
 `MIGRATE_ON_START=false` on the app.
-`SERVE_STATIC` and `STATIC_DIR` control SPA hosting. `CORS_ORIGINS` accepts a
-comma-separated list of origins, or `*` to reflect all origins (the production default).
+`SERVE_STATIC` and `STATIC_DIR` control SPA hosting. Set `CORS_ORIGINS` to a
+comma-separated list of origins. Production requires an explicit list and
+rejects `*`. Compose includes Redis; without `REDIS_URL`, dev and test use
+in-memory limiting.
 
 5. Start the development server:
 ```bash
@@ -203,7 +203,7 @@ production. For standalone hosting, copy `frontend/.env.example` to `.env` and s
 ## Usage
 
 1. Open `http://localhost:5173` in your browser
-2. Enter any email address to log in (no password required)
+2. Select **Sign in with SSO** in OIDC mode, or enter an email in dev mode
 3. Start adding clients and tracking work hours
 4. View reports and export data as CSV or PDF
 
@@ -288,8 +288,9 @@ npm run test:e2e
 ```
 
 The E2E command starts a disposable PostgreSQL instance using Docker Compose
-unless `E2E_DATABASE_URL` points to a test database (as in CI). Playwright starts
-the backend and Vite. Leave ports 3001 and 5173 free.
+unless `E2E_DATABASE_URL` points to a test database (as in CI). It runs both
+dev login and OIDC login against a local mock provider. Leave ports 3001, 3010,
+and 5173 free.
 
 ### Test Coverage
 
@@ -343,8 +344,10 @@ local Compose. Run `bash scripts/frontend-smoke.sh` to check nginx separately.
 
 Kustomize overlays are in `k8s/overlays/{staging,production}`. Provision the
 matching `timesheet-staging` and `timesheet-production` namespaces and a
-separate managed PostgreSQL database for each. Create the `timesheet-secrets`
-Secret in each namespace with `DATABASE_URL` and `JWT_SECRET` (see
+separate managed PostgreSQL database and Redis instance for each. Use
+`rediss://` if the Redis service requires TLS. Create the `timesheet-secrets`
+Secret in each namespace with `DATABASE_URL`, `JWT_SECRET`, `REDIS_URL`,
+`OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET` (see
 `k8s/secret.example.yaml`; never apply or commit real values from that template).
 The database role must be able to run migrations. Each API pod runs
 `npm run migrate` in an init container; the PostgreSQL advisory lock serializes
@@ -352,11 +355,20 @@ concurrent migrations, and the API runs with `MIGRATE_ON_START=false`. Use
 backward-compatible migrations so old and new pods can overlap during rollouts.
 
 Both clusters need an Ingress controller for class `nginx`, DNS for the
-environment hostname, and Metrics Server or equivalent for CPU autoscaling.
+environment hostname, cert-manager, the `letsencrypt-staging` or
+`letsencrypt-production` ClusterIssuer (use DNS-01 so no ingress exception
+is needed for solver pods), and Metrics Server or equivalent for CPU autoscaling.
+The browser must trust the staging certificate for hosted Playwright; use a
+trusted issuer configuration even if its ClusterIssuer name is `letsencrypt-staging`.
+The policy selectors expect controller pods in `ingress-nginx` and CoreDNS
+pods in `kube-system`; adjust if your controller or DNS setup differs.
+`TRUST_PROXY=1` assumes exactly one trusted hop from backend to ingress; keep
+backend traffic restricted to that ingress and make sure the ingress replaces
+untrusted forwarded headers.
 If GHCR packages are private, provision image-pull credentials in each
 namespace (for example, attach an image pull Secret to the default ServiceAccount).
 The deploy identities need namespace-scoped access to apply the rendered
-workloads, Services, ConfigMap, Ingress, HPAs and PDBs and watch rollouts.
+workloads, Services, ConfigMap, Ingress, HPAs, PDBs, and NetworkPolicies and watch rollouts.
 Keep the metrics endpoint internal; the Ingress routes `/api` to the API and
 all other paths to nginx.
 
@@ -370,35 +382,55 @@ GitHub environments **before merging**:
 | `staging` | `KUBE_CONFIG_STAGING` | `STAGING_URL` | Use an isolated test environment reachable from GitHub runners |
 | `production` | `KUBE_CONFIG_PRODUCTION` | `PRODUCTION_URL` | Configure required reviewers for manual approval; restrict deployments to `main` |
 
-Use self-contained kubeconfigs and HTTP(S) origins for the URLs. The workflow
+Use self-contained kubeconfigs and HTTPS origins for the URLs. CD uses each URL
+as the Ingress host, TLS host, CORS origin and OIDC callback origin. Register
+`https://<environment-host>/api/auth/oidc/callback` with the provider for each
+confidential client (using `client_secret_basic`). The provider must issue a
+signed ID token with `email` and boolean `email_verified: true`; tenant ownership
+uses that email, so configure a trusted provider and stable, non-reassignable email claims.
+SSO uses same-origin frontend/API routing. Configure ingress access logs to omit
+query strings on the OIDC callback.
+
+Set GitHub environment variables `K8S_POSTGRES_CIDR`, `K8S_REDIS_CIDR`, and
+`K8S_OIDC_CIDR` to the actual allowed ranges (not the TEST-NET placeholders in
+`k8s/base/network-policies.yaml`). PostgreSQL uses TCP 5432, Redis TCP 6379,
+and the OIDC provider HTTPS 443 for discovery, token exchange, and JWKS.
+Patch the policy if your services use other ports, multiple ranges, or a
+supported egress proxy. Verify DNS resolution and that resulting IPs are within
+the allowed ranges. A policy-enforcing CNI is required.
+
+The workflow
 uses the built-in `GITHUB_TOKEN` with GHCR package write access. It scans
 both images for fixable high and critical vulnerabilities before pushing SHA
 tags. It deploys those digests to staging and runs Playwright against
-`STAGING_URL`. After approval, it re-tags the same digests as `production`
-and deploys them without rebuilding. For a manual deployed-environment test,
-run `E2E_BASE_URL=https://staging.example.com npm run test:e2e --prefix e2e`.
+`STAGING_URL`. Provision an isolated staging IdP/client with a browser test
+identity that signs in noninteractively (or adapt the Playwright sign-in step
+to your provider's test login). The local mock provider is not for production.
+After approval, CD re-tags the same digests as `production` and deploys them
+without rebuilding. To test staging manually, run
+`E2E_AUTH_MODE=oidc E2E_BASE_URL=https://staging.example.com npm run test:e2e --prefix e2e`.
 
 ### Observability
 
 - `GET /healthz` checks that the HTTP process is alive without querying PostgreSQL. `/health` remains a compatibility alias.
-- `GET /readyz` checks PostgreSQL with a one-second deadline and returns HTTP 503 if the check fails or the server is draining.
+- `GET /readyz` checks PostgreSQL and configured Redis with one-second deadlines and returns HTTP 503 if either check fails or the server is draining.
 - `GET /metrics` exposes Prometheus process metrics and HTTP request duration in seconds by method, route template, and status. It does not require authentication and is not rate limited. Restrict access at the network or proxy layer in production.
 - Pino logs are JSON outside development. Authorization and cookie headers are redacted. Set `LOG_LEVEL` to adjust verbosity (default: `info`).
 
 ### Quick Production Checklist
 - [ ] Set strong `JWT_SECRET` in environment variables
-- [ ] Configure proper `FRONTEND_URL` for CORS
+- [ ] Configure explicit `CORS_ORIGINS`
 - [ ] Configure a persistent PostgreSQL database and set `DATABASE_URL`
 - [ ] Set up HTTPS/SSL certificates
 - [ ] Configure proper logging and monitoring
 - [ ] Set up automated backups (if using persistent storage)
 - [ ] Review and adjust rate limiting settings
-- [ ] Consider integrating with company SSO
+- [ ] Configure the OIDC client and shared `REDIS_URL`
 
 ## Known Limitations
 
 1. **In-memory database** - All data is lost on server restart
-2. **Email-only auth** - No password protection, assumes trusted network
+2. **Dev-only email auth** - Intended for local development and tests, not production
 3. **No user roles** - All users have equal access to all data
 4. **Single-server architecture** - Not designed for horizontal scaling
 5. **No real-time updates** - Changes require page refresh
