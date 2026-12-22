@@ -32,10 +32,10 @@ for probe in healthz readyz; do
   printf 'PASS GET /%s -> %s\n' "$probe" "$health_code"
 done
 headers="$(curl -fsS --max-time 5 -D - -o /dev/null -H 'Origin: https://allowed.example.com' "$base_url/healthz")"
-printf '%s\n' "$headers" | rg -qi '^strict-transport-security: max-age=31536000; includeSubDomains'
-printf '%s\n' "$headers" | rg -qi '^access-control-allow-origin: https://allowed\.example\.com'
+grep -qi '^strict-transport-security: max-age=31536000; includeSubDomains[[:space:]]*$' <<< "$headers"
+grep -qi '^access-control-allow-origin: https://allowed\.example\.com[[:space:]]*$' <<< "$headers"
 headers="$(curl -fsS --max-time 5 -D - -o /dev/null -H 'Origin: https://denied.example.com' "$base_url/healthz")"
-if printf '%s\n' "$headers" | rg -qi '^access-control-allow-origin:'; then exit 1; fi
+if grep -qi '^access-control-allow-origin:' <<< "$headers"; then exit 1; fi
 printf 'PASS production HSTS and allowed/denied CORS origins\n'
 
 index="$(curl -fsS --max-time 5 "$base_url/")"
