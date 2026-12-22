@@ -1,6 +1,3 @@
-const sqlite3 = require('sqlite3');
-const { getDatabase, initializeDatabase, closeDatabase } = require('../../database/init');
-
 // Mock sqlite3
 jest.mock('sqlite3', () => {
   const mockDatabase = {
@@ -11,18 +8,19 @@ jest.mock('sqlite3', () => {
     close: jest.fn((callback) => callback(null))
   };
 
-  return {
-    verbose: jest.fn(() => ({
-      Database: jest.fn((path, callback) => {
-        callback(null);
-        return mockDatabase;
-      })
-    }))
+  const driver = {
+    Database: jest.fn((path, callback) => {
+      callback(null);
+      return mockDatabase;
+    })
   };
+
+  return { verbose: jest.fn(() => driver) };
 });
 
 describe('Database Initialization', () => {
   let consoleLogSpy, consoleErrorSpy;
+  let getDatabase, initializeDatabase, closeDatabase;
 
   beforeEach(() => {
     consoleLogSpy = jest.spyOn(console, 'log').mockImplementation();
@@ -30,6 +28,7 @@ describe('Database Initialization', () => {
     
     // Reset the database singleton
     jest.resetModules();
+    ({ getDatabase, initializeDatabase, closeDatabase } = require('../../database/init'));
   });
 
   afterEach(() => {
@@ -54,22 +53,11 @@ describe('Database Initialization', () => {
     });
 
     test('should handle database connection error', () => {
-      jest.resetModules();
-      
-      jest.doMock('sqlite3', () => {
-        return {
-          verbose: jest.fn(() => ({
-            Database: jest.fn((path, callback) => {
-              callback(new Error('Connection failed'));
-              return {};
-            })
-          }))
-        };
+      require('sqlite3').verbose().Database.mockImplementationOnce((path, callback) => {
+        callback(new Error('Connection failed'));
       });
 
-      const { getDatabase: getDatabaseWithError } = require('../../database/init');
-      
-      expect(() => getDatabaseWithError()).toThrow('Connection failed');
+      expect(() => getDatabase()).toThrow('Connection failed');
       expect(consoleErrorSpy).toHaveBeenCalledWith('Error opening database:', expect.any(Error));
     });
   });
@@ -116,31 +104,40 @@ describe('Database Initialization', () => {
   });
 
   describe('closeDatabase', () => {
-    test('should close database connection', () => {
+    test('should close database connection', async () => {
       const db = getDatabase();
-      closeDatabase();
+      await closeDatabase();
 
       expect(db.close).toHaveBeenCalled();
       expect(consoleLogSpy).toHaveBeenCalledWith('Database connection closed');
     });
 
-    test('should handle close error gracefully', () => {
+    test('should handle close error gracefully', async () => {
       const db = getDatabase();
-      db.close.mockImplementation((callback) => callback(new Error('Close error')));
+      db.close.mockImplementationOnce((callback) => callback(new Error('Close error')));
 
-      closeDatabase();
+      await closeDatabase();
 
       expect(consoleErrorSpy).toHaveBeenCalledWith('Error closing database:', expect.any(Error));
     });
 
-    test('should handle multiple close calls safely', () => {
+    test('should handle multiple close calls safely', async () => {
       const db = getDatabase();
-      // Reset close mock to default behavior (no error)
-      db.close.mockImplementation((callback) => callback(null));
-      closeDatabase();
-      closeDatabase(); // Second call should not throw
+      await closeDatabase();
+      await closeDatabase();
 
+      expect(db.close).toHaveBeenCalledTimes(1);
       expect(consoleErrorSpy).not.toHaveBeenCalled();
+    });
+
+    test('should wait for a close already in progress', async () => {
+      const db = getDatabase();
+      db.close.mockImplementationOnce((callback) => setImmediate(() => callback(null)));
+
+      await Promise.all([closeDatabase(), closeDatabase()]);
+
+      expect(db.close).toHaveBeenCalledTimes(1);
+      expect(consoleLogSpy).toHaveBeenCalledWith('Database connection closed');
     });
   });
 

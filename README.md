@@ -213,14 +213,35 @@ npm run dev  # Starts Vite dev server with HMR
 **Backend:**
 ```bash
 cd backend
-npm test                    # Run all tests
+npm test                    # Run mocked unit tests
 npm run test:coverage       # Run tests with coverage report
 npm run test:watch          # Run tests in watch mode
+npm run test:integration    # Run Supertest against file-based SQLite in Docker
 ```
+
+The default Jest suite mocks SQLite. Integration tests require Docker; they build the
+application image, or reuse a local image tagged with `INTEGRATION_APP_IMAGE`.
+
+**Container smoke test (from the repository root):**
+```bash
+bash scripts/container-smoke.sh
+```
+
+**Browser end-to-end tests (from the repository root):**
+```bash
+npm ci --prefix backend
+npm ci --prefix frontend
+cd e2e
+npm ci
+npx playwright install --with-deps chromium
+npm run test:e2e
+```
+
+Playwright starts the backend and Vite for the test. Leave ports 3001 and 5173 free.
 
 ### Test Coverage
 
-The backend has comprehensive test coverage with **161 tests** across 8 test suites:
+The backend has comprehensive test coverage with **162 mocked tests** across 8 test suites:
 
 | File | Statements | Branches | Functions | Lines |
 |------|------------|----------|-----------|-------|

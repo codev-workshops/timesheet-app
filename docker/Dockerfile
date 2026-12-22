@@ -50,8 +50,8 @@ COPY docker/overrides/database/init.js ./src/database/init.js
 # Copy built frontend to be served by backend
 COPY --from=frontend-builder /app/frontend/dist ./public
 
-# Create data directory for SQLite
-RUN mkdir -p /app/data && chown -R nodejs:nodejs /app/data
+# Create writable directories for SQLite and CSV exports
+RUN mkdir -p /app/data /app/temp && chown -R nodejs:nodejs /app/data /app/temp
 
 # Set environment variables
 ENV NODE_ENV=production
