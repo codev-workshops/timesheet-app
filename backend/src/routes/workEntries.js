@@ -25,7 +25,7 @@ const categorizeLimiter = rateLimit({
 });
 
 // Get all work entries for authenticated user (with optional client filter)
-router.get('/', (req, res) => {
+router.get('/', (req, res, next) => {
   const { clientId } = req.query;
   const db = getDatabase();
   
@@ -52,8 +52,7 @@ router.get('/', (req, res) => {
   
   db.all(query, params, (err, rows) => {
     if (err) {
-      console.error('Database error:', err);
-      return res.status(500).json({ error: 'Internal server error' });
+      return next(err);
     }
     
     res.json({ workEntries: rows });
@@ -61,7 +60,7 @@ router.get('/', (req, res) => {
 });
 
 // Get specific work entry
-router.get('/:id', (req, res) => {
+router.get('/:id', (req, res, next) => {
   const workEntryId = Number.parseInt(req.params.id);
   
   if (Number.isNaN(workEntryId)) {
@@ -79,8 +78,7 @@ router.get('/:id', (req, res) => {
     [workEntryId, req.userEmail],
     (err, row) => {
       if (err) {
-        console.error('Database error:', err);
-        return res.status(500).json({ error: 'Internal server error' });
+        return next(err);
       }
       
       if (!row) {
@@ -109,16 +107,15 @@ router.post('/', (req, res, next) => {
       [clientId],
       (err, row) => {
         if (err) {
-          console.error('Database error:', err);
-          return res.status(500).json({ error: 'Internal server error' });
+          return next(err);
         }
 
         if (!row) {
-          return res.status(400).json({ error: 'Client not found' });
+          return res.status(404).json({ error: 'Client not found' });
         }
 
         if (row.archived_at) {
-          return res.status(400).json({ error: 'Client is archived' });
+          return res.status(409).json({ error: 'Client is archived' });
         }
 
         // Create work entry
@@ -130,12 +127,11 @@ router.post('/', (req, res, next) => {
           [clientId, req.userEmail, hours, description || null, date, clientId],
           function(err) {
             if (err) {
-              console.error('Database error:', err);
-              return res.status(500).json({ error: 'Failed to create work entry' });
+              return next(err);
             }
 
             if (this.changes === 0) {
-              return res.status(400).json({ error: 'Client is archived' });
+              return res.status(409).json({ error: 'Client is archived' });
             }
 
             // Return the created work entry with client name
@@ -148,8 +144,7 @@ router.post('/', (req, res, next) => {
               [this.lastID, req.userEmail],
               (err, row) => {
                 if (err) {
-                  console.error('Database error:', err);
-                  return res.status(500).json({ error: 'Work entry created but failed to retrieve' });
+                  return next(err);
                 }
 
                 res.status(201).json({
@@ -192,8 +187,7 @@ router.post('/:id/duplicate', (req, res, next) => {
     [workEntryId, req.userEmail],
     (err, row) => {
       if (err) {
-        console.error('Database error:', err);
-        return res.status(500).json({ error: 'Internal server error' });
+        return next(err);
       }
 
       if (!row) {
@@ -207,16 +201,15 @@ router.post('/:id/duplicate', (req, res, next) => {
         [row.client_id],
         (err, clientRow) => {
           if (err) {
-            console.error('Database error:', err);
-            return res.status(500).json({ error: 'Internal server error' });
+            return next(err);
           }
 
           if (!clientRow) {
-            return res.status(400).json({ error: 'Client not found' });
+            return res.status(404).json({ error: 'Client not found' });
           }
 
           if (clientRow.archived_at) {
-            return res.status(400).json({ error: 'Client is archived' });
+            return res.status(409).json({ error: 'Client is archived' });
           }
 
           db.run(
@@ -227,12 +220,11 @@ router.post('/:id/duplicate', (req, res, next) => {
             [row.client_id, req.userEmail, row.hours, row.description, today, row.client_id],
             function(err) {
               if (err) {
-                console.error('Database error:', err);
-                return res.status(500).json({ error: 'Failed to duplicate work entry' });
+                return next(err);
               }
 
               if (this.changes === 0) {
-                return res.status(400).json({ error: 'Client is archived' });
+                return res.status(409).json({ error: 'Client is archived' });
               }
 
               // Return the duplicated work entry with client name
@@ -245,8 +237,7 @@ router.post('/:id/duplicate', (req, res, next) => {
                 [this.lastID, req.userEmail],
                 (err, newRow) => {
                   if (err) {
-                    console.error('Database error:', err);
-                    return res.status(500).json({ error: 'Work entry duplicated but failed to retrieve' });
+                    return next(err);
                   }
 
                   res.status(201).json({
@@ -281,8 +272,7 @@ router.post('/:id/categorize', categorizeLimiter, (req, res, next) => {
     [workEntryId, req.userEmail],
     (err, entry) => {
       if (err) {
-        console.error('Database error:', err);
-        return res.status(500).json({ error: 'Internal server error' });
+        return next(err);
       }
 
       if (!entry) {
@@ -310,8 +300,7 @@ router.post('/:id/categorize', categorizeLimiter, (req, res, next) => {
             [workEntryId, req.userEmail],
             (err, row) => {
               if (err) {
-                console.error('Database error:', err);
-                return res.status(500).json({ error: 'Work entry categorized but failed to retrieve' });
+                return next(err);
               }
               if (!row) {
                 return res.status(404).json({ error: 'Work entry not found' });
@@ -333,8 +322,7 @@ router.post('/:id/categorize', categorizeLimiter, (req, res, next) => {
             [category, summary, workEntryId, req.userEmail, entry.description],
             function(err) {
               if (err) {
-                console.error('Database error:', err);
-                return res.status(500).json({ error: 'Failed to save categorization' });
+                return next(err);
               }
 
               if (this.changes === 0) {
@@ -343,8 +331,7 @@ router.post('/:id/categorize', categorizeLimiter, (req, res, next) => {
                   [workEntryId, req.userEmail],
                   (err, current) => {
                     if (err) {
-                      console.error('Database error:', err);
-                      return res.status(500).json({ error: 'Failed to save categorization' });
+                      return next(err);
                     }
                     if (!current) {
                       return res.status(404).json({ error: 'Work entry not found' });
@@ -390,8 +377,7 @@ router.put('/:id', (req, res, next) => {
       [workEntryId, req.userEmail],
       (err, row) => {
         if (err) {
-          console.error('Database error:', err);
-          return res.status(500).json({ error: 'Internal server error' });
+          return next(err);
         }
 
         if (!row) {
@@ -405,16 +391,15 @@ router.put('/:id', (req, res, next) => {
             [value.clientId],
             (err, clientRow) => {
               if (err) {
-                console.error('Database error:', err);
-                return res.status(500).json({ error: 'Internal server error' });
+                return next(err);
               }
 
               if (!clientRow) {
-                return res.status(400).json({ error: 'Client not found' });
+                return res.status(404).json({ error: 'Client not found' });
               }
 
               if (clientRow.archived_at && value.clientId !== row.client_id) {
-                return res.status(400).json({ error: 'Client is archived' });
+                return res.status(409).json({ error: 'Client is archived' });
               }
 
               performUpdate();
@@ -467,12 +452,11 @@ router.put('/:id', (req, res, next) => {
 
           db.run(query, values, function(err) {
             if (err) {
-              console.error('Database error:', err);
-              return res.status(500).json({ error: 'Failed to update work entry' });
+              return next(err);
             }
 
             if (value.clientId !== undefined && this.changes === 0) {
-              return res.status(400).json({ error: 'Client is archived' });
+              return res.status(409).json({ error: 'Client is archived' });
             }
 
             // Return updated work entry with client name
@@ -485,8 +469,7 @@ router.put('/:id', (req, res, next) => {
               [workEntryId, req.userEmail],
               (err, row) => {
                 if (err) {
-                  console.error('Database error:', err);
-                  return res.status(500).json({ error: 'Work entry updated but failed to retrieve' });
+                  return next(err);
                 }
 
                 res.json({
@@ -505,7 +488,7 @@ router.put('/:id', (req, res, next) => {
 });
 
 // Delete work entry
-router.delete('/:id', (req, res) => {
+router.delete('/:id', (req, res, next) => {
   const workEntryId = Number.parseInt(req.params.id);
   
   if (Number.isNaN(workEntryId)) {
@@ -520,8 +503,7 @@ router.delete('/:id', (req, res) => {
     [workEntryId, req.userEmail],
     (err, row) => {
       if (err) {
-        console.error('Database error:', err);
-        return res.status(500).json({ error: 'Internal server error' });
+        return next(err);
       }
       
       if (!row) {
@@ -534,8 +516,7 @@ router.delete('/:id', (req, res) => {
         [workEntryId, req.userEmail],
         function(err) {
           if (err) {
-            console.error('Database error:', err);
-            return res.status(500).json({ error: 'Failed to delete work entry' });
+            return next(err);
           }
           
           res.json({ message: 'Work entry deleted successfully' });

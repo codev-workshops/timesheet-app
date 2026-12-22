@@ -39,12 +39,12 @@ describe('Authentication Middleware', () => {
       expect(next).not.toHaveBeenCalled();
     });
 
-    test('should return 400 if email format is invalid', () => {
+    test('should return 401 if email format is invalid', () => {
       req.headers['x-user-email'] = 'invalid-email';
 
       authenticateUser(req, res, next);
 
-      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.status).toHaveBeenCalledWith(401);
       expect(res.json).toHaveBeenCalledWith({
         error: 'Invalid email format'
       });
@@ -156,19 +156,19 @@ describe('Authentication Middleware', () => {
     test('should reject email without @', () => {
       req.headers['x-user-email'] = 'notanemail';
       authenticateUser(req, res, next);
-      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.status).toHaveBeenCalledWith(401);
     });
 
     test('should reject email without domain', () => {
       req.headers['x-user-email'] = 'test@';
       authenticateUser(req, res, next);
-      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.status).toHaveBeenCalledWith(401);
     });
 
     test('should reject email without TLD', () => {
       req.headers['x-user-email'] = 'test@domain';
       authenticateUser(req, res, next);
-      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.status).toHaveBeenCalledWith(401);
     });
 
     test('should accept email with subdomain', () => {
@@ -199,12 +199,12 @@ describe('Authentication Middleware', () => {
       ['multiple @ signs', 'test@@example.com'],
       ['a Bearer token instead of an email', 'Bearer abc.def.ghi'],
       ['only whitespace', '   ']
-    ])('should return 400 for %s without querying the database', (label, header) => {
+    ])('should return 401 for %s without querying the database', (label, header) => {
       req.headers['x-user-email'] = header;
 
       authenticateUser(req, res, next);
 
-      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.status).toHaveBeenCalledWith(401);
       expect(res.json).toHaveBeenCalledWith({ error: 'Invalid email format' });
       expect(mockDb.get).not.toHaveBeenCalled();
       expect(req.userEmail).toBeUndefined();

@@ -44,10 +44,6 @@ router.get('/', (req, res, next) => {
         model
       );
 
-      if (estimatedHours === null) {
-        return res.status(503).json({ error: 'Model not available' });
-      }
-
       return res.json({ estimatedHours });
     }
   );

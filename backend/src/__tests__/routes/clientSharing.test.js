@@ -338,13 +338,13 @@ describe('shared clients with user-owned work entries', () => {
       .post('/api/work-entries')
       .set('x-user-email', alice)
       .send({ clientId, hours: 1, date: '2024-03-03' })
-      .expect(400)
+      .expect(409)
       .expect({ error: 'Client is archived' });
     await request(app)
       .post('/api/projects')
       .set('x-user-email', alice)
       .send({ name: 'New project', clientId, startDate: '2024-03-03' })
-      .expect(400)
+      .expect(409)
       .expect({ error: 'Client is archived' });
 
     await request(app)
@@ -392,7 +392,7 @@ describe('shared clients with user-owned work entries', () => {
         .post('/api/work-entries')
         .set('x-user-email', alice)
         .send({ clientId: firstClientId, hours: 2, date: '2024-03-01' })
-        .expect(400)
+        .expect(409)
         .expect({ error: 'Client is archived' });
     } finally {
       restoreRun();
@@ -415,7 +415,7 @@ describe('shared clients with user-owned work entries', () => {
         .put(`/api/work-entries/${entry.body.workEntry.id}`)
         .set('x-user-email', alice)
         .send({ clientId: secondClientId, hours: 4 })
-        .expect(400)
+        .expect(409)
         .expect({ error: 'Client is archived' });
     } finally {
       restoreRun();
@@ -430,7 +430,7 @@ describe('shared clients with user-owned work entries', () => {
         .post('/api/projects')
         .set('x-user-email', alice)
         .send({ name: 'Guarded Project', clientId: firstClientId, startDate: '2024-03-01' })
-        .expect(400)
+        .expect(409)
         .expect({ error: 'Client is archived' });
     } finally {
       restoreRun();
@@ -453,7 +453,7 @@ describe('shared clients with user-owned work entries', () => {
         .put(`/api/projects/${project.body.project.id}`)
         .set('x-user-email', alice)
         .send({ clientId: secondClientId, status: 'completed' })
-        .expect(400)
+        .expect(409)
         .expect({ error: 'Client is archived' });
     } finally {
       restoreRun();

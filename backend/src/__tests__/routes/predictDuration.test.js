@@ -146,6 +146,17 @@ describe('GET /api/predict-duration', () => {
     expect(res.body).toEqual({ error: 'Model not available' });
   });
 
+  test('returns 200 with estimatedHours: null when loaded model returns null prediction', async () => {
+    setLoadedModel(createFixtureModel({ type: 'ridge', intercept: Number.NaN, coef: [] }));
+
+    const res = await request(app)
+      .get('/api/predict-duration?clientId=1&category=development')
+      .set('x-user-email', 'user@example.com');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ estimatedHours: null });
+  });
+
   test('returns 200 with estimatedHours rounded to 2 decimals for fixture ridge model.json', async () => {
     const fixturePath = path.join(tmpDir, 'ridge-model.json');
     fs.writeFileSync(fixturePath, JSON.stringify(createFixtureModel()), 'utf8');

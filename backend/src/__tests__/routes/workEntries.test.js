@@ -158,7 +158,7 @@ describe('Work Entry Routes', () => {
       );
     });
 
-    test('should return 400 if client not found', async () => {
+    test('should return 404 if client not found', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(null, null); // Client doesn't exist
       });
@@ -171,7 +171,7 @@ describe('Work Entry Routes', () => {
           date: '2024-01-15'
         });
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(404);
       expect(response.body).toEqual({ error: 'Client not found' });
     });
 
@@ -225,7 +225,7 @@ describe('Work Entry Routes', () => {
         });
 
       expect(response.status).toBe(500);
-      expect(response.body).toEqual({ error: 'Failed to create work entry' });
+      expect(response.body).toEqual({ error: 'Internal server error' });
     });
   });
 
@@ -297,7 +297,7 @@ describe('Work Entry Routes', () => {
       expect(response.status).toBe(400);
     });
 
-    test('should return 400 if new client not found', async () => {
+    test('should return 404 if new client not found', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
         if (query.includes('work_entries')) {
           callback(null, { id: 1 });
@@ -310,7 +310,7 @@ describe('Work Entry Routes', () => {
         .put('/api/work-entries/1')
         .send({ clientId: 999 });
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(404);
       expect(response.body).toEqual({ error: 'Client not found' });
     });
   });
@@ -361,7 +361,7 @@ describe('Work Entry Routes', () => {
       const response = await request(app).delete('/api/work-entries/1');
 
       expect(response.status).toBe(500);
-      expect(response.body).toEqual({ error: 'Failed to delete work entry' });
+      expect(response.body).toEqual({ error: 'Internal server error' });
     });
 
     test('should handle database error when checking work entry existence', async () => {
@@ -432,7 +432,7 @@ describe('Work Entry Routes', () => {
         });
 
       expect(response.status).toBe(500);
-      expect(response.body).toEqual({ error: 'Work entry created but failed to retrieve' });
+      expect(response.body).toEqual({ error: 'Internal server error' });
     });
   });
 
@@ -483,7 +483,7 @@ describe('Work Entry Routes', () => {
         .send({ hours: 8 });
 
       expect(response.status).toBe(500);
-      expect(response.body).toEqual({ error: 'Failed to update work entry' });
+      expect(response.body).toEqual({ error: 'Internal server error' });
     });
 
     test('should handle error retrieving work entry after update', async () => {
@@ -506,7 +506,7 @@ describe('Work Entry Routes', () => {
         .send({ hours: 8 });
 
       expect(response.status).toBe(500);
-      expect(response.body).toEqual({ error: 'Work entry updated but failed to retrieve' });
+      expect(response.body).toEqual({ error: 'Internal server error' });
     });
 
     test('should update work entry date', async () => {
@@ -654,7 +654,7 @@ describe('Work Entry Routes', () => {
         .post('/api/work-entries')
         .send({ clientId: 9, hours: 2, date: '2024-01-15' });
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(404);
       expect(response.body).toEqual({ error: 'Client not found' });
       expect(mockDb.get.mock.calls[0][1]).toEqual([9]);
       expect(mockDb.run).not.toHaveBeenCalled();
@@ -667,7 +667,7 @@ describe('Work Entry Routes', () => {
         .post('/api/work-entries')
         .send({ clientId: 3, hours: 2, date: '2024-01-15' });
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(409);
       expect(response.body).toEqual({ error: 'Client is archived' });
       expect(mockDb.run).not.toHaveBeenCalled();
     });
@@ -682,7 +682,7 @@ describe('Work Entry Routes', () => {
         .post('/api/work-entries')
         .send({ clientId: 3, hours: 2, date: '2024-01-15' });
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(409);
       expect(response.body).toEqual({ error: 'Client is archived' });
     });
 
@@ -719,7 +719,7 @@ describe('Work Entry Routes', () => {
         .put('/api/work-entries/1')
         .send({ clientId: 9 });
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(404);
       expect(response.body).toEqual({ error: 'Client not found' });
       expect(mockDb.get.mock.calls[1][1]).toEqual([9]);
       expect(mockDb.run).not.toHaveBeenCalled();
@@ -734,7 +734,7 @@ describe('Work Entry Routes', () => {
         .put('/api/work-entries/1')
         .send({ clientId: 3 });
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(409);
       expect(response.body).toEqual({ error: 'Client is archived' });
       expect(mockDb.run).not.toHaveBeenCalled();
     });
@@ -751,7 +751,7 @@ describe('Work Entry Routes', () => {
         .put('/api/work-entries/1')
         .send({ clientId: 3 });
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(409);
       expect(response.body).toEqual({ error: 'Client is archived' });
     });
 
@@ -852,7 +852,7 @@ describe('Work Entry Routes', () => {
         .send({ clientId: 1, hours: 2, date: '2024-01-15' });
 
       expect(response.status).toBe(500);
-      expect(response.body).toEqual({ error: 'Database unavailable' });
+      expect(response.body).toEqual({ error: 'Internal server error' });
     });
 
     test('should pass synchronous errors on update to the error handler', async () => {
@@ -861,7 +861,7 @@ describe('Work Entry Routes', () => {
       const response = await request(appWithErrorHandler).put('/api/work-entries/1').send({ hours: 2 });
 
       expect(response.status).toBe(500);
-      expect(response.body).toEqual({ error: 'Database unavailable' });
+      expect(response.body).toEqual({ error: 'Internal server error' });
     });
   });
 });

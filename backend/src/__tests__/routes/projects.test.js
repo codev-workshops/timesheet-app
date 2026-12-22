@@ -93,7 +93,10 @@ describe('Project Routes', () => {
       const response = await request(app).get('/api/projects').query({ status });
 
       expect(response.status).toBe(400);
-      expect(response.body).toEqual({ error: expect.stringContaining('status') });
+      expect(response.body).toEqual({
+        error: 'Validation error',
+        details: [expect.stringContaining('status')]
+      });
       expect(mockDb.all).not.toHaveBeenCalled();
     });
 
@@ -201,7 +204,7 @@ describe('Project Routes', () => {
 
       const response = await request(app).post('/api/projects').send(validBody);
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(404);
       expect(response.body).toEqual({ error: 'Client not found' });
       expect(mockDb.run).not.toHaveBeenCalled();
     });
@@ -211,7 +214,7 @@ describe('Project Routes', () => {
 
       const response = await request(app).post('/api/projects').send(validBody);
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(409);
       expect(response.body).toEqual({ error: 'Client is archived' });
       expect(mockDb.run).not.toHaveBeenCalled();
     });
@@ -224,7 +227,7 @@ describe('Project Routes', () => {
 
       const response = await request(app).post('/api/projects').send(validBody);
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(409);
       expect(response.body).toEqual({ error: 'Client is archived' });
     });
 
@@ -319,7 +322,7 @@ describe('Project Routes', () => {
 
       const response = await request(app).put('/api/projects/1').send({ clientId: 99 });
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(404);
       expect(response.body).toEqual({ error: 'Client not found' });
       expect(mockDb.run).not.toHaveBeenCalled();
     });
@@ -331,7 +334,7 @@ describe('Project Routes', () => {
 
       const response = await request(app).put('/api/projects/1').send({ clientId: 4 });
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(409);
       expect(response.body).toEqual({ error: 'Client is archived' });
       expect(mockDb.run).not.toHaveBeenCalled();
     });
@@ -346,7 +349,7 @@ describe('Project Routes', () => {
 
       const response = await request(app).put('/api/projects/1').send({ clientId: 4 });
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(409);
       expect(response.body).toEqual({ error: 'Client is archived' });
     });
 
@@ -471,7 +474,7 @@ describe('Project Routes', () => {
       const response = await request(app).post('/api/projects').send(validBody);
 
       expect(response.status).toBe(500);
-      expect(response.body).toEqual({ error: 'Database unavailable' });
+      expect(response.body).toEqual({ error: 'Internal server error' });
     });
   });
 
@@ -542,7 +545,7 @@ describe('Project Routes', () => {
       const response = await request(app).put('/api/projects/1').send({ status: 'completed' });
 
       expect(response.status).toBe(500);
-      expect(response.body).toEqual({ error: 'Database unavailable' });
+      expect(response.body).toEqual({ error: 'Internal server error' });
     });
   });
 
