@@ -136,3 +136,4 @@ Consumers upgrading past `1.0.0` should update error-handling branches for these
 | `GET /api/predict-duration` (loaded model, null estimate) | `503` | `200 { "estimatedHours": null }` | Check `estimatedHours === null` on `200`; keep `503` for unloaded model |
 | `GET /api/projects?status=<invalid>` | `400 { "error": "<Joi msg>" }` | `400 { "error": "Validation error", "details": [...] }` | Read validation details from `details` |
 | `errorHandler` (`SQLITE_*` and 5xx errors) | `SQLITE_*` included `message`; non-4xx `err.status` and `err.message` passed through | `{ "error": "Database error" }` or `500 { "error": "Internal server error" }` | Read `error` only; do not rely on `message` or operation-specific `500` strings |
+| Unmatched `GET /api/*` (Docker production) | `200` React `index.html` | `404 { "error": "Route not found" }` | Expect JSON `404` for unknown API paths |

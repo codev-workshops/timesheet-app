@@ -23,6 +23,7 @@ Breaking changes are marked **BREAKING**; upgrade steps are in [MIGRATION.md](MI
 - **BREAKING** `GET /api/predict-duration` now returns `200` with `{ "estimatedHours": null }` when a loaded model yields no finite estimate; `503` is returned only when no model artifact is loaded.
 - **BREAKING** `GET /api/projects?status=<invalid>` now forwards Joi validation errors to `errorHandler`, returning `{ "error": "Validation error", "details": [...] }` instead of `{ "error": "<raw Joi message>" }`.
 - **BREAKING** `errorHandler` always returns the `{ "error", "details"? }` envelope (dropping the extra `message` field on `SQLITE_*` errors), honors `err.status` only for integer `4xx` errors, and returns generic `500 { "error": "Internal server error" }` for all other errors without leaking `err.message`. All `/api/work-entries` routes now forward database errors to `errorHandler` instead of returning operation-specific inline `500` messages.
+- **BREAKING** Unmatched `GET` requests under `/api` in production Docker now return `404 { "error": "Route not found" }` JSON instead of `200` React `index.html`.
 
 ### Removed
 
