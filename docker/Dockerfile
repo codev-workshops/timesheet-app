@@ -28,7 +28,7 @@ COPY backend/package*.json ./
 RUN npm ci --omit=dev
 
 # Production stage
-FROM node:20-alpine AS production
+FROM node:20-alpine AS api
 
 WORKDIR /app
 
@@ -45,17 +45,13 @@ COPY backend/src ./src
 COPY backend/migrations ./migrations
 COPY backend/package.json ./
 
-# Copy built frontend to be served by backend
-COPY --from=frontend-builder /app/frontend/dist ./public
-
 # Make CSV exports writable for the application user
 RUN mkdir -p /app/temp && chown nodejs:nodejs /app/temp
 
 # Set environment variables
 ENV NODE_ENV=production
 ENV PORT=3001
-ENV SERVE_STATIC=true
-ENV STATIC_DIR=/app/public
+ENV SERVE_STATIC=false
 
 # Switch to non-root user
 USER nodejs
@@ -70,3 +66,9 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
 # Start the application
 ENTRYPOINT ["dumb-init", "--"]
 CMD ["node", "src/server.js"]
+
+# Keep the original all-in-one image as the default target.
+FROM api AS production
+COPY --from=frontend-builder /app/frontend/dist ./public
+ENV SERVE_STATIC=true
+ENV STATIC_DIR=/app/public

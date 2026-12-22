@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: timesheet-config
+data:
+  NODE_ENV: production
+  PORT: "3001"
+  SERVE_STATIC: "false"
+  MIGRATE_ON_START: "false"
+  LOG_LEVEL: info

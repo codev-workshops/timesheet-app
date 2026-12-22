@@ -332,6 +332,52 @@ npm run preview  # Preview production build
 
 See `backend/DEPLOYMENT.md` for detailed production deployment instructions.
 
+### Kubernetes and Releases
+
+The release uses separate images: build the API with
+`docker build --target api -f docker/Dockerfile .` and the unprivileged nginx
+frontend with `docker build -f frontend/Dockerfile .`. The frontend accepts
+`--build-arg VITE_API_URL=...`; leave it empty for same-origin Ingress routing.
+The default target of `docker/Dockerfile` is still the all-in-one image used by
+local Compose. Run `bash scripts/frontend-smoke.sh` to check nginx separately.
+
+Kustomize overlays are in `k8s/overlays/{staging,production}`. Provision the
+matching `timesheet-staging` and `timesheet-production` namespaces and a
+separate managed PostgreSQL database for each. Create the `timesheet-secrets`
+Secret in each namespace with `DATABASE_URL` and `JWT_SECRET` (see
+`k8s/secret.example.yaml`; never apply or commit real values from that template).
+The database role must be able to run migrations. Each API pod runs
+`npm run migrate` in an init container; the PostgreSQL advisory lock serializes
+concurrent migrations, and the API runs with `MIGRATE_ON_START=false`. Use
+backward-compatible migrations so old and new pods can overlap during rollouts.
+
+Both clusters need an Ingress controller for class `nginx`, DNS for the
+environment hostname, and Metrics Server or equivalent for CPU autoscaling.
+If GHCR packages are private, provision image-pull credentials in each
+namespace (for example, attach an image pull Secret to the default ServiceAccount).
+The deploy identities need namespace-scoped access to apply the rendered
+workloads, Services, ConfigMap, Ingress, HPAs and PDBs and watch rollouts.
+Keep the metrics endpoint internal; the Ingress routes `/api` to the API and
+all other paths to nginx.
+
+`.github/workflows/cd.yml` supersedes the legacy `deploy.yml`, which remains
+unchanged. Disable the legacy workflow in GitHub settings before enabling the
+new release flow so both don't deploy on pushes to `main`. Configure these
+GitHub environments **before merging**:
+
+| Environment | Secret (raw kubeconfig) | Variable | Protection |
+|---|---|---|---|
+| `staging` | `KUBE_CONFIG_STAGING` | `STAGING_URL` | Use an isolated test environment reachable from GitHub runners |
+| `production` | `KUBE_CONFIG_PRODUCTION` | `PRODUCTION_URL` | Configure required reviewers for manual approval; restrict deployments to `main` |
+
+Use self-contained kubeconfigs and HTTP(S) origins for the URLs. The workflow
+uses the built-in `GITHUB_TOKEN` with GHCR package write access. It scans
+both images for fixable high and critical vulnerabilities before pushing SHA
+tags. It deploys those digests to staging and runs Playwright against
+`STAGING_URL`. After approval, it re-tags the same digests as `production`
+and deploys them without rebuilding. For a manual deployed-environment test,
+run `E2E_BASE_URL=https://staging.example.com npm run test:e2e --prefix e2e`.
+
 ### Observability
 
 - `GET /healthz` checks that the HTTP process is alive without querying PostgreSQL. `/health` remains a compatibility alias.

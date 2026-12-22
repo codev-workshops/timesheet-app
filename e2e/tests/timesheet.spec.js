@@ -1,12 +1,23 @@
 const { readFile } = require('node:fs/promises');
+const { randomUUID } = require('node:crypto');
 const { test, expect } = require('@playwright/test');
+
+test.afterEach(async ({ page, request }) => {
+  const token = await page.evaluate(() => window.localStorage.getItem('authToken')).catch(() => null);
+  if (token) {
+    const response = await request.delete('/api/clients', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    expect(response.ok()).toBeTruthy();
+  }
+});
 
 test('logs in, creates a client, logs work, and downloads its report', async ({ page }) => {
   const client = 'Northwind Workshop';
   const description = 'Planning session';
 
   await page.goto('/');
-  await page.getByRole('textbox', { name: 'Email Address' }).fill('workshop@example.com');
+  await page.getByRole('textbox', { name: 'Email Address' }).fill(`workshop-${randomUUID()}@example.com`);
   await page.getByRole('button', { name: 'Log In' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await page.reload();

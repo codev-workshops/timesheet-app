@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ -z "${E2E_DATABASE_URL:-}" ]]; then
+if [[ -z "${E2E_BASE_URL:-}" && -z "${E2E_DATABASE_URL:-}" ]]; then
   repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
   export JWT_SECRET="$(openssl rand -hex 32)"
   export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
