@@ -60,9 +60,29 @@ jobs:
         working-directory: backend
       - name: Build image and smoke-test it
         run: bash scripts/container-smoke.sh "$INTEGRATION_APP_IMAGE"
+      - name: Build and smoke-test standalone nginx image
+        run: bash scripts/frontend-smoke.sh
       - name: Run real-database integration tests
         run: npm run test:integration
         working-directory: backend
+
+  kubernetes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.33.1
+      - name: Validate Kubernetes manifests
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz |
+            tar -xz -C "$RUNNER_TEMP" kubeconform
+          validate=("$RUNNER_TEMP/kubeconform" -strict -summary -kubernetes-version 1.33.0)
+          for overlay in staging production; do
+            kubectl kustomize "k8s/overlays/$overlay" | "${validate[@]}"
+          done
+          "${validate[@]}" k8s/secret.example.yaml
 
   e2e:
     if: github.event_name == 'push'
@@ -100,4 +120,4 @@ jobs:
       - run: npm run test:e2e
         working-directory: e2e
         env:
-          E2E_DATABASE_URL: postgres://timesheet@127.0.0.1:${{ job.services.postgres.ports[5432] }}/timesheet
+          E2E_DATABASE_URL: postgres://timesheet@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/timesheet

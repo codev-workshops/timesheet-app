@@ -1,0 +1,131 @@
+name: Release containers
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: timesheet-release
+  cancel-in-progress: false
+
+env:
+  BACKEND_IMAGE: ghcr.io/codev-workshops/timesheet-backend
+  FRONTEND_IMAGE: ghcr.io/codev-workshops/timesheet-frontend
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      backend: ${{ steps.push.outputs.backend }}
+      frontend: ${{ steps.push.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images for same-origin ingress
+        run: |
+          docker build --target api -f docker/Dockerfile -t "$BACKEND_IMAGE:$GITHUB_SHA" .
+          docker build --build-arg VITE_API_URL= -f frontend/Dockerfile -t "$FRONTEND_IMAGE:$GITHUB_SHA" .
+      - name: Scan backend image
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.BACKEND_IMAGE }}:${{ github.sha }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Scan frontend image
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          skip-setup-trivy: true
+          scan-type: image
+          image-ref: ${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push SHA tags and record registry digests
+        id: push
+        run: |
+          for service in backend frontend; do
+            image="ghcr.io/codev-workshops/timesheet-$service:$GITHUB_SHA"
+            docker push "$image"
+            digest="$(docker buildx imagetools inspect "$image" --format '{{json .Manifest}}' | jq -er '.digest')"
+            printf '%s=%s\n' "$service" "$digest" >> "$GITHUB_OUTPUT"
+          done
+
+  staging:
+    needs: publish
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.33.1
+      - name: Deploy the scanned digests to staging
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG_STAGING }}
+          DEPLOY_URL: ${{ vars.STAGING_URL }}
+          BACKEND_DIGEST: ${{ needs.publish.outputs.backend }}
+          FRONTEND_DIGEST: ${{ needs.publish.outputs.frontend }}
+        run: bash scripts/deploy-k8s.sh staging
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: Run browser acceptance test against staging
+        working-directory: e2e
+        env:
+          E2E_BASE_URL: ${{ vars.STAGING_URL }}
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+
+  production:
+    needs: [publish, staging]
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+    env:
+      BACKEND_DIGEST: ${{ needs.publish.outputs.backend }}
+      FRONTEND_DIGEST: ${{ needs.publish.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag the tested digests as production without rebuilding
+        run: |
+          promote() {
+            local image="$1" digest="$2" promoted
+            docker buildx imagetools create --prefer-index=false --tag "$image:production" "$image@$digest"
+            promoted="$(docker buildx imagetools inspect "$image:production" --format '{{json .Manifest}}' | jq -er '.digest')"
+            [[ "$promoted" == "$digest" ]]
+          }
+          promote "$BACKEND_IMAGE" "$BACKEND_DIGEST"
+          promote "$FRONTEND_IMAGE" "$FRONTEND_DIGEST"
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.33.1
+      - name: Deploy the same digests to production
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG_PRODUCTION }}
+          DEPLOY_URL: ${{ vars.PRODUCTION_URL }}
+        run: bash scripts/deploy-k8s.sh production

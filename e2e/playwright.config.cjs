@@ -3,16 +3,17 @@ const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 
 const databaseUrl = process.env.E2E_DATABASE_URL;
-if (!databaseUrl) throw new Error('Set E2E_DATABASE_URL or run npm run test:e2e');
+const deployedUrl = process.env.E2E_BASE_URL;
+if (!deployedUrl && !databaseUrl) throw new Error('Set E2E_BASE_URL, E2E_DATABASE_URL, or run npm run test:e2e');
 
 module.exports = defineConfig({
   testDir: './tests',
   use: {
     ...devices['Desktop Chrome'],
-    baseURL: 'http://localhost:5173',
+    baseURL: deployedUrl || 'http://localhost:5173',
     trace: 'retain-on-failure'
   },
-  webServer: [
+  webServer: deployedUrl ? undefined : [
     {
       command: 'npm start',
       cwd: path.resolve(__dirname, '../backend'),
