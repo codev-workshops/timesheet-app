@@ -43,9 +43,10 @@ A Node.js/Express backend API for employee time tracking application with SQLite
 npm install
 ```
 
-2. Copy environment variables:
+2. Copy the environment template and set `JWT_SECRET` in `.env` to a private value:
 ```bash
 cp .env.example .env
+openssl rand -hex 32
 ```
 
 3. Start the development server:
@@ -60,11 +61,12 @@ npm start
 
 ## Authentication
 
-The API uses simple email-based authentication. Include the user's email in the `x-user-email` header for all authenticated requests.
+Send the user's email to `POST /api/auth/login` and use the returned `token` for authenticated requests.
+Tokens expire after 24 hours. Email-only login does not prove ownership of the email address.
 
 Example:
 ```
-x-user-email: user@company.com
+Authorization: Bearer <token>
 ```
 
 ## Database Schema

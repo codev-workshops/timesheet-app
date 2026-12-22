@@ -1,24 +1,40 @@
 const express = require('express');
 const cors = require('cors');
+const path = require('node:path');
 const helmet = require('helmet');
 const morgan = require('morgan');
 const rateLimit = require('express-rate-limit');
+const { config } = require('./config');
 
 const authRoutes = require('./routes/auth');
 const clientRoutes = require('./routes/clients');
 const workEntryRoutes = require('./routes/workEntries');
 const reportRoutes = require('./routes/reports');
 
-const { initializeDatabase } = require('./database/init');
+const { initializeDatabase, closeDatabase } = require('./database/init');
 const { errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
-const PORT = process.env.PORT || 3001;
 
 // Security middleware
-app.use(helmet());
+app.use(helmet(config.serveStatic ? {
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+      fontSrc: ["'self'", "https://fonts.gstatic.com"],
+      imgSrc: ["'self'", "data:", "blob:"],
+      connectSrc: ["'self'"],
+    },
+    useDefaults: false,
+  },
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+  crossOriginOpenerPolicy: { policy: 'unsafe-none' },
+  strictTransportSecurity: false,
+} : {}));
 app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:5173',
+  origin: config.corsOrigin,
   credentials: true
 }));
 
@@ -47,6 +63,15 @@ app.use('/api/clients', clientRoutes);
 app.use('/api/work-entries', workEntryRoutes);
 app.use('/api/reports', reportRoutes);
 
+if (config.serveStatic) {
+  app.use(express.static(config.staticDir));
+  app.get(/^(?!\/api(?:\/|$))/, (req, res, next) => {
+    res.sendFile(path.join(config.staticDir, 'index.html'), (error) => {
+      if (error) next(error);
+    });
+  });
+}
+
 // Error handling
 app.use(errorHandler);
 
@@ -55,20 +80,39 @@ app.use('*', (req, res) => {
   res.status(404).json({ error: 'Route not found' });
 });
 
-// Initialize database and start server
 async function startServer() {
-  try {
-    await initializeDatabase();
-    app.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
-      console.log(`Health check: http://localhost:${PORT}/health`);
+  await initializeDatabase();
+  const server = app.listen(config.port, '0.0.0.0', () => {
+    console.log(`Server running on port ${config.port}`);
+    console.log(`Health check: http://localhost:${config.port}/health`);
+  });
+
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+
+    server.close(async (error) => {
+      try {
+        await closeDatabase();
+        if (error) throw error;
+      } catch (shutdownError) {
+        console.error('Failed to shut down server:', shutdownError);
+        process.exitCode = 1;
+      }
     });
-  } catch (error) {
-    console.error('Failed to start server:', error);
-    process.exit(1);
-  }
+  };
+
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+  return server;
 }
 
-startServer();
+if (require.main === module) {
+  startServer().catch((error) => {
+    console.error('Failed to start server:', error);
+    process.exitCode = 1;
+  });
+}
 
-module.exports = app;
+module.exports = { app, startServer };

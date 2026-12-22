@@ -16,8 +16,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-docker build -f "$repo_root/docker/Dockerfile" -t "$image" "$repo_root"
-container="$(docker run -d -p '127.0.0.1::3001' "$image")"
+docker build --build-arg "VITE_API_URL=${VITE_API_URL:-}" \
+  -f "$repo_root/docker/Dockerfile" -t "$image" "$repo_root"
+export JWT_SECRET="$(openssl rand -hex 32)"
+container="$(docker run -d -e JWT_SECRET -p '127.0.0.1::3001' "$image")"
 base_url="http://$(docker port "$container" 3001/tcp)"
 
 health_code="$(curl -fsS --retry 15 --retry-all-errors --retry-delay 1 --retry-max-time 30 --max-time 5 \

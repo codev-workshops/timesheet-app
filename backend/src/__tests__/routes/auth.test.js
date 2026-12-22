@@ -1,5 +1,8 @@
 const request = require('supertest');
 const express = require('express');
+const jwt = require('jsonwebtoken');
+const { config } = require('../../config');
+const { issueToken } = require('../../middleware/auth');
 const authRoutes = require('../../routes/auth');
 const { getDatabase } = require('../../database/init');
 
@@ -49,6 +52,7 @@ describe('Auth Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body.message).toBe('Login successful');
       expect(response.body.user.email).toBe('existing@example.com');
+      expect(jwt.verify(response.body.token, config.jwtSecret)).toMatchObject({ sub: 'existing@example.com' });
     });
 
     test('should create new user on first login', async () => {
@@ -67,6 +71,9 @@ describe('Auth Routes', () => {
       expect(response.status).toBe(201);
       expect(response.body.message).toBe('User created and logged in successfully');
       expect(response.body.user.email).toBe('newuser@example.com');
+      const token = jwt.verify(response.body.token, config.jwtSecret);
+      expect(token.sub).toBe('newuser@example.com');
+      expect(token.exp - token.iat).toBe(24 * 60 * 60);
       expect(mockDb.run).toHaveBeenCalledWith(
         'INSERT INTO users (email) VALUES (?)',
         ['newuser@example.com'],
@@ -149,34 +156,28 @@ describe('Auth Routes', () => {
 
       const response = await request(app)
         .get('/api/auth/me')
-        .set('x-user-email', 'test@example.com');
+        .auth(issueToken('test@example.com'), { type: 'bearer' });
 
       expect(response.status).toBe(200);
       expect(response.body.user.email).toBe('test@example.com');
       expect(response.body.user.createdAt).toBe('2024-01-01T00:00:00.000Z');
     });
 
-    test('should return 401 if no email header provided', async () => {
-      const response = await request(app).get('/api/auth/me');
+    test('should return 401 if only an email header is provided', async () => {
+      const response = await request(app).get('/api/auth/me').set('x-user-email', 'test@example.com');
 
       expect(response.status).toBe(401);
-      expect(response.body).toEqual({ error: 'User email required in x-user-email header' });
+      expect(response.body).toEqual({ error: 'Bearer token required' });
     });
 
     test('should return 404 if user not found', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
-        if (query.includes('SELECT email FROM users WHERE email = ?')) {
-          // Auth middleware check
-          callback(null, { email: 'test@example.com' });
-        } else {
-          // /me endpoint check
-          callback(null, null);
-        }
+        callback(null, null);
       });
 
       const response = await request(app)
         .get('/api/auth/me')
-        .set('x-user-email', 'test@example.com');
+        .auth(issueToken('test@example.com'), { type: 'bearer' });
 
       expect(response.status).toBe(404);
       expect(response.body).toEqual({ error: 'User not found' });
@@ -184,16 +185,12 @@ describe('Auth Routes', () => {
 
     test('should handle database error', async () => {
       mockDb.get.mockImplementation((query, params, callback) => {
-        if (query.includes('SELECT email FROM users WHERE email = ?')) {
-          callback(null, { email: 'test@example.com' });
-        } else {
-          callback(new Error('Database error'), null);
-        }
+        callback(new Error('Database error'), null);
       });
 
       const response = await request(app)
         .get('/api/auth/me')
-        .set('x-user-email', 'test@example.com');
+        .auth(issueToken('test@example.com'), { type: 'bearer' });
 
       expect(response.status).toBe(500);
       expect(response.body).toEqual({ error: 'Internal server error' });
