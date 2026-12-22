@@ -15,6 +15,14 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
 
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
   app:
     image: ${APP_IMAGE:-timesheet-app:local}
     build:
@@ -24,10 +32,21 @@ services:
         VITE_API_URL: ${VITE_API_URL:-}
     environment:
       DATABASE_URL: postgres://timesheet:${POSTGRES_PASSWORD}@postgres:5432/timesheet
+      REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET to a generated value}
+      NODE_ENV: ${APP_NODE_ENV:-development}
+      SERVE_STATIC: "true"
+      AUTH_MODE: ${AUTH_MODE:-dev}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3001}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-}
       MIGRATE_ON_START: "${MIGRATE_ON_START:-true}"
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     ports:
       - "127.0.0.1:${APP_PORT:-3001}:3001"

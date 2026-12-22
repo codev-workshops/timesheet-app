@@ -35,6 +35,17 @@ describe('Auth Routes', () => {
   });
 
   describe('POST /api/auth/login', () => {
+    test('refuses email login in OIDC mode before querying users', async () => {
+      const mode = jest.replaceProperty(config, 'authMode', 'oidc');
+      try {
+        await request(app).post('/api/auth/login').send({ email: 'user@example.com' }).expect(404);
+        expect(getDatabase).not.toHaveBeenCalled();
+        await request(app).get('/api/auth/mode').expect(200, { mode: 'oidc' });
+      } finally {
+        mode.restore();
+      }
+    });
+
     test('should login existing user', async () => {
       const existingUser = {
         email: 'existing@example.com',

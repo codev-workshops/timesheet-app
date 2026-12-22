@@ -10,14 +10,20 @@ import {
   CircularProgress,
 } from '@mui/material';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { useAuthMode } from '../hooks/useAuthMode';
+import apiClient from '../api/client';
 
 const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const { login } = useAuth();
+  const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const mode = useAuthMode();
+
+  if (isAuthenticated) return <Navigate to="/dashboard" replace />;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,6 +56,17 @@ const LoginPage: React.FC = () => {
         <Typography component="h1" variant="h4" align="center" gutterBottom>
           Time Tracker
         </Typography>
+        {mode.isPending && <CircularProgress size={24} />}
+        {mode.isError && <Alert severity="error">Could not load sign-in options.</Alert>}
+        {mode.data === 'oidc' && (
+          <>
+            {searchParams.has('oidc') && <Alert severity="error">SSO sign-in failed. Please try again.</Alert>}
+            <Button href={apiClient.getSsoLoginUrl()} fullWidth variant="contained" sx={{ mt: 2 }}>
+              Sign in with SSO
+            </Button>
+          </>
+        )}
+        {mode.data === 'dev' && <>
         <Typography variant="body2" align="center" color="text.secondary" sx={{ mb: 2 }}>
           Enter your email to log in
         </Typography>
@@ -87,6 +104,7 @@ const LoginPage: React.FC = () => {
             {isLoading ? <CircularProgress size={24} /> : 'Log In'}
           </Button>
         </Box>
+        </>}
       </Paper>
     </Box>
     </Container>

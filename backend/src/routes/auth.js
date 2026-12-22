@@ -3,11 +3,17 @@ const { logger } = require('../logger');
 const { getDatabase } = require('../database/init');
 const { emailSchema } = require('../validation/schemas');
 const { authenticateUser, issueToken } = require('../middleware/auth');
+const { oidcRouter } = require('./oidc');
+const { config } = require('../config');
 
 const router = express.Router();
 
+router.get('/mode', (req, res) => res.json({ mode: config.authMode }));
+router.use('/oidc', oidcRouter);
+
 // Login endpoint - creates user if doesn't exist
 router.post('/login', async (req, res, next) => {
+  if (config.authMode !== 'dev') return res.status(404).json({ error: 'Route not found' });
   try {
     const { error, value } = emailSchema.validate(req.body);
     if (error) {

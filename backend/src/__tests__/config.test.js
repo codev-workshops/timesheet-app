@@ -3,10 +3,22 @@ const path = require('node:path');
 const { loadConfig, config } = require('../config');
 
 const databaseUrl = 'postgres://localhost/timesheet_test';
+const productionEnv = {
+  NODE_ENV: 'production',
+  JWT_SECRET: config.jwtSecret,
+  DATABASE_URL: databaseUrl,
+  REDIS_URL: 'redis://localhost:6379',
+  CORS_ORIGINS: 'https://timesheet.example.com',
+  OIDC_ISSUER_URL: 'https://issuer.example.com',
+  OIDC_CLIENT_ID: 'timesheet',
+  OIDC_CLIENT_SECRET: 'unit-fixture',
+  OIDC_REDIRECT_URI: 'https://timesheet.example.com/api/auth/oidc/callback'
+};
 
 test('defaults to automatic migrations and the Vite dev origin', () => {
   expect(loadConfig({ JWT_SECRET: config.jwtSecret, DATABASE_URL: databaseUrl })).toMatchObject({
     nodeEnv: 'development',
+    authMode: 'dev',
     port: 3001,
     databaseUrl,
     migrateOnStart: true,
@@ -16,22 +28,39 @@ test('defaults to automatic migrations and the Vite dev origin', () => {
   });
 });
 
-test('enables static serving and reflects request origins by default in production', () => {
-  expect(loadConfig({ NODE_ENV: 'production', JWT_SECRET: config.jwtSecret, DATABASE_URL: databaseUrl })).toMatchObject({
+test('enables static serving and OIDC with an explicit allowlist in production', () => {
+  expect(loadConfig(productionEnv)).toMatchObject({
     serveStatic: true,
-    corsOrigin: true
+    corsOrigin: ['https://timesheet.example.com'],
+    authMode: 'oidc',
+    redisUrl: productionEnv.REDIS_URL
   });
+});
+
+test.each([
+  ['CORS_ORIGINS', undefined],
+  ['CORS_ORIGINS', ' '],
+  ['CORS_ORIGINS', '*'],
+  ['CORS_ORIGINS', 'https://one.example.com,*'],
+  ['CORS_ORIGINS', 'https://*.example.com'],
+  ['REDIS_URL', undefined],
+  ['AUTH_MODE', 'dev'],
+  ['OIDC_ISSUER_URL', 'http://localhost:3010'],
+  ['OIDC_REDIRECT_URI', 'https://timesheet.example.com/wrong-path'],
+  ['OIDC_CLIENT_SECRET', undefined]
+])('rejects invalid production %s %s', (name, value) => {
+  expect(() => loadConfig({ ...productionEnv, [name]: value })).toThrow(name);
 });
 
 test('supports explicit database, static and CORS configuration', () => {
   const env = {
-    JWT_SECRET: config.jwtSecret,
-    NODE_ENV: 'production',
+    ...productionEnv,
     PORT: '4000',
     DATABASE_URL: databaseUrl,
     MIGRATE_ON_START: 'false',
     LOG_LEVEL: 'warn',
     SERVE_STATIC: 'false',
+    TRUST_PROXY: '1',
     STATIC_DIR: './ui',
     CORS_ORIGINS: 'https://one.example.com, https://two.example.com'
   };
@@ -41,6 +70,7 @@ test('supports explicit database, static and CORS configuration', () => {
     migrateOnStart: false,
     logLevel: 'warn',
     serveStatic: false,
+    trustProxy: 1,
     staticDir: path.resolve('./ui'),
     corsOrigin: ['https://one.example.com', 'https://two.example.com']
   });

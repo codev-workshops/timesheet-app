@@ -77,6 +77,9 @@ jobs:
         env:
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG_STAGING }}
           DEPLOY_URL: ${{ vars.STAGING_URL }}
+          K8S_POSTGRES_CIDR: ${{ vars.K8S_POSTGRES_CIDR }}
+          K8S_REDIS_CIDR: ${{ vars.K8S_REDIS_CIDR }}
+          K8S_OIDC_CIDR: ${{ vars.K8S_OIDC_CIDR }}
           BACKEND_DIGEST: ${{ needs.publish.outputs.backend }}
           FRONTEND_DIGEST: ${{ needs.publish.outputs.frontend }}
         run: bash scripts/deploy-k8s.sh staging
@@ -89,6 +92,7 @@ jobs:
         working-directory: e2e
         env:
           E2E_BASE_URL: ${{ vars.STAGING_URL }}
+          E2E_AUTH_MODE: oidc
         run: |
           npm ci
           npx playwright install --with-deps chromium
@@ -128,4 +132,7 @@ jobs:
         env:
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG_PRODUCTION }}
           DEPLOY_URL: ${{ vars.PRODUCTION_URL }}
+          K8S_POSTGRES_CIDR: ${{ vars.K8S_POSTGRES_CIDR }}
+          K8S_REDIS_CIDR: ${{ vars.K8S_REDIS_CIDR }}
+          K8S_OIDC_CIDR: ${{ vars.K8S_OIDC_CIDR }}
         run: bash scripts/deploy-k8s.sh production

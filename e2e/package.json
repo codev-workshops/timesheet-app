@@ -5,6 +5,7 @@
     "test:e2e": "bash run.sh"
   },
   "devDependencies": {
-    "@playwright/test": "1.63.0"
+    "@playwright/test": "1.63.0",
+    "oauth2-mock-server": "^9.5.0"
   }
 }

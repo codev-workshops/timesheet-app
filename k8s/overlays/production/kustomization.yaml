@@ -3,6 +3,15 @@ kind: Kustomization
 namespace: timesheet-production
 resources: [../../base]
 patches:
+  - path: ingress.yaml
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: timesheet-config
+      data:
+        CORS_ORIGINS: https://production.timesheet.example.com
+        OIDC_REDIRECT_URI: https://production.timesheet.example.com/api/auth/oidc/callback
   - target:
       kind: HorizontalPodAutoscaler
     patch: |-
