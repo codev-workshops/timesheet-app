@@ -4,8 +4,8 @@
   "description": "Backend API for employee time tracking application",
   "main": "src/server.js",
   "scripts": {
-    "start": "node src/server.js",
-    "dev": "nodemon src/server.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "dev": "nodemon --exec \"node --env-file-if-exists=.env\" src/server.js",
     "test": "jest",
     "test:integration": "jest --config jest.integration.config.js --runInBand",
     "test:watch": "jest --watch",

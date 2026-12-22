@@ -1,8 +1,11 @@
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
+import { type LoginResponse, type User } from '../types/api';
 
 // Use empty string to make requests relative to the current origin
 // Vite proxy will forward /api requests to the backend
-const API_BASE_URL = '';
+const API_BASE_URL = import.meta.env.VITE_API_URL || '';
+
+export const AUTH_TOKEN_KEY = 'authToken';
 
 class ApiClient {
   private client: AxiosInstance;
@@ -16,12 +19,12 @@ class ApiClient {
       },
     });
 
-    // Request interceptor to add email header
+    // Request interceptor to add bearer token
     this.client.interceptors.request.use(
       (config) => {
-        const userEmail = localStorage.getItem('userEmail');
-        if (userEmail) {
-          config.headers['x-user-email'] = userEmail;
+        const token = localStorage.getItem(AUTH_TOKEN_KEY);
+        if (token) {
+          config.headers.Authorization = `Bearer ${token}`;
         }
         return config;
       },
@@ -35,8 +38,7 @@ class ApiClient {
       (response: AxiosResponse) => response,
       (error) => {
         if (error.response?.status === 401) {
-          // Clear stored email on auth error
-          localStorage.removeItem('userEmail');
+          localStorage.removeItem(AUTH_TOKEN_KEY);
           window.location.href = '/login';
         }
         return Promise.reject(error);
@@ -46,12 +48,12 @@ class ApiClient {
 
   // Auth endpoints
   async login(email: string) {
-    const response = await this.client.post('/api/auth/login', { email });
+    const response = await this.client.post<LoginResponse>('/api/auth/login', { email });
     return response.data;
   }
 
   async getCurrentUser() {
-    const response = await this.client.get('/api/auth/me');
+    const response = await this.client.get<{ user: User }>('/api/auth/me');
     return response.data;
   }
 

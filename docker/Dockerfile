@@ -13,6 +13,7 @@ RUN npm ci
 COPY frontend/ ./
 
 # Build frontend
+ARG VITE_API_URL
 RUN npm run build
 
 # Build stage for backend
@@ -43,10 +44,6 @@ COPY --from=backend-builder /app/backend/node_modules ./node_modules
 COPY backend/src ./src
 COPY backend/package.json ./
 
-# Copy production overrides (modified server.js and database init for file-based SQLite)
-COPY docker/overrides/server.js ./src/server.js
-COPY docker/overrides/database/init.js ./src/database/init.js
-
 # Copy built frontend to be served by backend
 COPY --from=frontend-builder /app/frontend/dist ./public
 
@@ -57,6 +54,8 @@ RUN mkdir -p /app/data /app/temp && chown -R nodejs:nodejs /app/data /app/temp
 ENV NODE_ENV=production
 ENV PORT=3001
 ENV DATABASE_PATH=/app/data/timesheet.db
+ENV SERVE_STATIC=true
+ENV STATIC_DIR=/app/public
 
 # Switch to non-root user
 USER nodejs
@@ -66,7 +65,7 @@ EXPOSE 3001
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD node -e "require('http').get('http://localhost:3001/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"
+  CMD node -e "require('http').get('http://127.0.0.1:' + process.env.PORT + '/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"
 
 # Start the application
 ENTRYPOINT ["dumb-init", "--"]

@@ -9,6 +9,8 @@ test('logs in, creates a client, logs work, and downloads its report', async ({ 
   await page.getByRole('textbox', { name: 'Email Address' }).fill('workshop@example.com');
   await page.getByRole('button', { name: 'Log In' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
+  await page.reload();
+  await expect(page).toHaveURL(/\/dashboard$/);
 
   const nav = page.getByRole('navigation');
   await nav.getByRole('button', { name: 'Clients', exact: true }).click();

@@ -1,3 +1,7 @@
+const { randomBytes } = require('node:crypto');
+
+process.env.JWT_SECRET = randomBytes(32).toString('hex');
+
 // Mock sqlite3 globally to avoid native module loading issues in tests
 jest.mock('sqlite3', () => {
   const mockDatabase = {

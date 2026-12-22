@@ -6,18 +6,22 @@ const otherUser = 'other@example.com';
 
 let app;
 let api;
+let ownerToken;
+let otherToken;
 
 beforeAll(async () => {
   app = await startApp();
   api = request(app.url);
+  ownerToken = (await api.post('/api/auth/login').send({ email: owner }).expect(201)).body.token;
+  otherToken = (await api.post('/api/auth/login').send({ email: otherUser }).expect(201)).body.token;
 });
 
 afterAll(async () => {
   await app?.stop();
 });
 
-function asUser(req, email = owner) {
-  return req.set('x-user-email', email);
+function asUser(req, token = ownerToken) {
+  return req.auth(token, { type: 'bearer' });
 }
 
 async function createClient(name) {
@@ -38,18 +42,18 @@ test('registers on first login and reads the same user on subsequent requests', 
   await api.post('/api/auth/login').send({ email }).expect(201);
   const login = await api.post('/api/auth/login').send({ email }).expect(200);
   expect(login.body.user).toMatchObject({ email, createdAt: expect.any(String) });
-  await asUser(api.get('/api/auth/me'), email).expect(200, { user: login.body.user });
+  await asUser(api.get('/api/auth/me'), login.body.token).expect(200, { user: login.body.user });
 });
 
 test('creates, updates, lists and deletes a client for its owner', async () => {
-  await api.get('/api/clients').expect(401);
+  await api.get('/api/clients').set('x-user-email', owner).expect(401);
   const client = await createClient('Client CRUD');
   const url = `/api/clients/${client.id}`;
   const update = await asUser(api.put(url)).send({ department: 'Engineering' }).expect(200);
   expect(update.body.client).toMatchObject({ id: client.id, department: 'Engineering' });
   const list = await asUser(api.get('/api/clients')).expect(200);
   expect(list.body.clients).toContainEqual(update.body.client);
-  await asUser(api.get(url), otherUser).expect(404);
+  await asUser(api.get(url), otherToken).set('x-user-email', owner).expect(404);
   await asUser(api.delete(url)).expect(200);
   await asUser(api.get(url)).expect(404);
 });
@@ -63,7 +67,7 @@ test('persists and filters work entries and lets their owner update and delete t
   expect(read.body.workEntry).toMatchObject({ ...update.body.workEntry, hours: 3.5 });
   const list = await asUser(api.get('/api/work-entries')).query({ clientId: client.id }).expect(200);
   expect(list.body.workEntries).toEqual([read.body.workEntry]);
-  await asUser(api.get(url), otherUser).expect(404);
+  await asUser(api.get(url), otherToken).expect(404);
   await asUser(api.delete(url)).expect(200);
   await asUser(api.get(url)).expect(404);
 });
@@ -76,7 +80,7 @@ test('aggregates persisted entries and exports the report as CSV and PDF', async
   const report = await asUser(api.get(reportUrl)).expect(200);
   expect(report.body).toMatchObject({ client: { id: client.id }, totalHours: 5, entryCount: 2 });
   expect(report.body.workEntries).toContainEqual(expect.objectContaining({ id: entry.id }));
-  await asUser(api.get(reportUrl), otherUser).expect(404);
+  await asUser(api.get(reportUrl), otherToken).expect(404);
 
   const csv = await asUser(api.get(`/api/reports/export/csv/${client.id}`))
     .expect('Content-Type', /text\/csv/)

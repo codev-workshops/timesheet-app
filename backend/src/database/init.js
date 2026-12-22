@@ -1,5 +1,7 @@
 const sqlite3 = require('sqlite3').verbose();
+const fs = require('node:fs');
 const path = require('path');
+const { config } = require('../config');
 
 let db = null;
 let isClosing = false;
@@ -10,13 +12,18 @@ function getDatabase() {
     // Reset state when creating a new database connection
     isClosing = false;
     isClosed = false;
-    // Use in-memory database as specified in requirements
-    db = new sqlite3.Database(':memory:', (err) => {
+    const databasePath = config.databasePath;
+    if (databasePath !== ':memory:') {
+      fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+    }
+    db = new sqlite3.Database(databasePath, (err) => {
       if (err) {
         console.error('Error opening database:', err);
         throw err;
       }
-      console.log('Connected to SQLite in-memory database');
+      console.log(databasePath === ':memory:'
+        ? 'Connected to SQLite in-memory database'
+        : 'Connected to SQLite file database');
     });
   }
   return db;
@@ -27,6 +34,8 @@ async function initializeDatabase() {
   
   return new Promise((resolve, reject) => {
     database.serialize(() => {
+      database.run('PRAGMA foreign_keys = ON');
+
       // Create users table
       database.run(`
         CREATE TABLE IF NOT EXISTS users (

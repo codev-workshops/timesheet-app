@@ -87,7 +87,7 @@ A full-stack web application for tracking and reporting employee hourly work acr
 ## Getting Started
 
 ### Prerequisites
-- Node.js 18+ installed
+- Node.js 22+ installed
 - npm or yarn package manager
 
 ### Backend Setup
@@ -107,13 +107,15 @@ npm install
 cp .env.example .env
 ```
 
-4. Update `.env` with your configuration:
+4. Set a private JWT signing secret in `.env`:
 ```bash
-PORT=3001
-NODE_ENV=development
-FRONTEND_URL=http://localhost:5173
-JWT_SECRET=your-secure-secret-key-change-this
+openssl rand -hex 32
 ```
+
+Copy the generated value to `JWT_SECRET`. The server refuses to start without it.
+Use `DATABASE_PATH` to enable SQLite file storage instead of the default in-memory database.
+`SERVE_STATIC` and `STATIC_DIR` control SPA hosting. `CORS_ORIGINS` accepts a
+comma-separated list of origins, or `*` to reflect all origins (the production default).
 
 5. Start the development server:
 ```bash
@@ -134,22 +136,17 @@ cd frontend
 npm install
 ```
 
-3. Create environment file:
-```bash
-cp .env.example .env
-```
-
-4. Update `.env`:
-```bash
-VITE_API_URL=http://localhost:3001
-```
-
-5. Start the development server:
+3. Start the development server:
 ```bash
 npm run dev
 ```
 
 Frontend will be running at `http://localhost:5173`
+
+By default, API requests use the Vite proxy in development and the same origin in
+production. For standalone hosting, copy `frontend/.env.example` to `.env` and set
+`VITE_API_URL` to the API origin before building. Docker builds accept
+`--build-arg VITE_API_URL=...`; PR CI reads the optional GitHub variable `VITE_API_URL`.
 
 ## Usage
 
@@ -241,7 +238,7 @@ Playwright starts the backend and Vite for the test. Leave ports 3001 and 5173 f
 
 ### Test Coverage
 
-The backend has comprehensive test coverage with **162 mocked tests** across 8 test suites:
+The backend has a separate unit suite covering:
 
 | File | Statements | Branches | Functions | Lines |
 |------|------------|----------|-----------|-------|

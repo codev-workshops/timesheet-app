@@ -28,6 +28,8 @@ jobs:
   frontend:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    env:
+      VITE_API_URL: ${{ vars.VITE_API_URL }}
     defaults:
       run:
         working-directory: frontend
@@ -46,6 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       INTEGRATION_APP_IMAGE: timesheet-app:ci
+      VITE_API_URL: ${{ vars.VITE_API_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
