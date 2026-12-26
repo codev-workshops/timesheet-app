@@ -1,35 +1,32 @@
-const sqlite3 = require('sqlite3');
-const { getDatabase, initializeDatabase, closeDatabase } = require('../../database/init');
-
-// Mock sqlite3
-jest.mock('sqlite3', () => {
-  const mockDatabase = {
-    serialize: jest.fn((callback) => callback()),
-    run: jest.fn((query, callback) => {
+// Factory for a fresh sqlite3 mock so no test can leak mock state to subsequent tests
+const createMockSqlite3 = () => ({
+  verbose: jest.fn(() => ({
+    Database: jest.fn((path, callback) => {
+      const mockDatabase = {
+        serialize: jest.fn((cb) => cb()),
+        run: jest.fn((query, cb) => {
+          if (typeof cb === 'function') cb(null);
+        }),
+        close: jest.fn((cb) => cb(null))
+      };
       if (typeof callback === 'function') callback(null);
-    }),
-    close: jest.fn((callback) => callback(null))
-  };
-
-  return {
-    verbose: jest.fn(() => ({
-      Database: jest.fn((path, callback) => {
-        callback(null);
-        return mockDatabase;
-      })
-    }))
-  };
+      return mockDatabase;
+    })
+  }))
 });
 
 describe('Database Initialization', () => {
   let consoleLogSpy, consoleErrorSpy;
+  let getDatabase, initializeDatabase, closeDatabase;
 
   beforeEach(() => {
     consoleLogSpy = jest.spyOn(console, 'log').mockImplementation();
     consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
-    
-    // Reset the database singleton
+
+    // Reset modules and re-require to ensure a fresh sqlite3 mock and database singleton per test
     jest.resetModules();
+    jest.doMock('sqlite3', createMockSqlite3);
+    ({ getDatabase, initializeDatabase, closeDatabase } = require('../../database/init'));
   });
 
   afterEach(() => {
@@ -116,31 +113,61 @@ describe('Database Initialization', () => {
   });
 
   describe('closeDatabase', () => {
-    test('should close database connection', () => {
+    test('should close database connection', async () => {
       const db = getDatabase();
-      closeDatabase();
+      await closeDatabase();
 
       expect(db.close).toHaveBeenCalled();
       expect(consoleLogSpy).toHaveBeenCalledWith('Database connection closed');
     });
 
-    test('should handle close error gracefully', () => {
+    test('should handle close error gracefully', async () => {
       const db = getDatabase();
-      db.close.mockImplementation((callback) => callback(new Error('Close error')));
+      db.close.mockImplementationOnce((callback) => callback(new Error('Close error')));
 
-      closeDatabase();
+      await closeDatabase();
 
       expect(consoleErrorSpy).toHaveBeenCalledWith('Error closing database:', expect.any(Error));
     });
 
-    test('should handle multiple close calls safely', () => {
-      const db = getDatabase();
-      // Reset close mock to default behavior (no error)
-      db.close.mockImplementation((callback) => callback(null));
-      closeDatabase();
-      closeDatabase(); // Second call should not throw
+    test('should handle multiple close calls safely', async () => {
+      getDatabase();
+      await closeDatabase();
+      await closeDatabase(); // Second call should resolve immediately without error
 
       expect(consoleErrorSpy).not.toHaveBeenCalled();
+    });
+
+    test('should resolve immediately when no database connection exists', async () => {
+      await expect(closeDatabase()).resolves.toBeUndefined();
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    });
+
+    test('should wait for in-flight close when called concurrently', async () => {
+      jest.useFakeTimers();
+      try {
+        const db = getDatabase();
+        let finishClose;
+        db.close.mockImplementationOnce((callback) => {
+          finishClose = () => callback(null);
+        });
+
+        const firstClose = closeDatabase();
+        const secondClose = closeDatabase();
+
+        // First tick while close is still in progress
+        jest.advanceTimersByTime(10);
+        // Complete the close and advance so the polling interval observes isClosed = true
+        finishClose();
+        jest.advanceTimersByTime(10);
+
+        await Promise.all([firstClose, secondClose]);
+
+        expect(db.close).toHaveBeenCalledTimes(1);
+        expect(consoleLogSpy).toHaveBeenCalledWith('Database connection closed');
+      } finally {
+        jest.useRealTimers();
+      }
     });
   });
 
