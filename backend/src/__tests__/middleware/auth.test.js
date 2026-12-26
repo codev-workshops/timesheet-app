@@ -53,102 +53,96 @@ describe('Authentication Middleware', () => {
 
     test('should accept valid email format', () => {
       req.headers['x-user-email'] = 'test@example.com';
-      
+
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(null, { email: 'test@example.com' });
       });
 
       authenticateUser(req, res, next);
 
-      expect(mockDb.get).toHaveBeenCalled();
+      expect(mockDb.get).toHaveBeenCalledWith(
+        'SELECT email FROM users WHERE email = ?',
+        ['test@example.com'],
+        expect.any(Function)
+      );
+      expect(req.userEmail).toBe('test@example.com');
+      expect(next).toHaveBeenCalled();
     });
   });
 
   describe('Existing User Authentication', () => {
-    test('should authenticate existing user and call next()', (done) => {
+    test('should authenticate existing user and call next()', () => {
       req.headers['x-user-email'] = 'existing@example.com';
-      
+
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(null, { email: 'existing@example.com' });
       });
 
       authenticateUser(req, res, next);
 
-      setImmediate(() => {
-        expect(req.userEmail).toBe('existing@example.com');
-        expect(next).toHaveBeenCalled();
-        expect(res.status).not.toHaveBeenCalled();
-        done();
-      });
+      expect(req.userEmail).toBe('existing@example.com');
+      expect(next).toHaveBeenCalled();
+      expect(res.status).not.toHaveBeenCalled();
     });
 
-    test('should handle database error when checking user', (done) => {
+    test('should handle database error when checking user', () => {
       req.headers['x-user-email'] = 'test@example.com';
-      
+
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(new Error('Database error'), null);
       });
 
       authenticateUser(req, res, next);
 
-      setImmediate(() => {
-        expect(res.status).toHaveBeenCalledWith(500);
-        expect(res.json).toHaveBeenCalledWith({
-          error: 'Internal server error'
-        });
-        expect(next).not.toHaveBeenCalled();
-        done();
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'Internal server error'
       });
+      expect(next).not.toHaveBeenCalled();
     });
   });
 
   describe('New User Creation', () => {
-    test('should create new user if not exists and call next()', (done) => {
+    test('should create new user if not exists and call next()', () => {
       req.headers['x-user-email'] = 'newuser@example.com';
-      
+
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(null, null); // User doesn't exist
       });
-      
+
       mockDb.run.mockImplementation((query, params, callback) => {
         callback(null);
       });
 
       authenticateUser(req, res, next);
 
-      setImmediate(() => {
-        expect(mockDb.run).toHaveBeenCalledWith(
-          'INSERT INTO users (email) VALUES (?)',
-          ['newuser@example.com'],
-          expect.any(Function)
-        );
-        expect(req.userEmail).toBe('newuser@example.com');
-        expect(next).toHaveBeenCalled();
-        done();
-      });
+      expect(mockDb.run).toHaveBeenCalledWith(
+        'INSERT INTO users (email) VALUES (?)',
+        ['newuser@example.com'],
+        expect.any(Function)
+      );
+      expect(req.userEmail).toBe('newuser@example.com');
+      expect(next).toHaveBeenCalled();
     });
 
-    test('should handle error when creating new user', (done) => {
+    test('should handle error when creating new user', () => {
       req.headers['x-user-email'] = 'newuser@example.com';
-      
+
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(null, null);
       });
-      
+
       mockDb.run.mockImplementation((query, params, callback) => {
         callback(new Error('Insert failed'));
       });
 
       authenticateUser(req, res, next);
 
-      setImmediate(() => {
-        expect(res.status).toHaveBeenCalledWith(500);
-        expect(res.json).toHaveBeenCalledWith({
-          error: 'Failed to create user'
-        });
-        expect(next).not.toHaveBeenCalled();
-        done();
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'Failed to create user'
       });
+      expect(next).not.toHaveBeenCalled();
     });
   });
 
@@ -173,13 +167,20 @@ describe('Authentication Middleware', () => {
 
     test('should accept email with subdomain', () => {
       req.headers['x-user-email'] = 'test@mail.example.com';
-      
+
       mockDb.get.mockImplementation((query, params, callback) => {
         callback(null, { email: 'test@mail.example.com' });
       });
 
       authenticateUser(req, res, next);
-      expect(mockDb.get).toHaveBeenCalled();
+
+      expect(mockDb.get).toHaveBeenCalledWith(
+        'SELECT email FROM users WHERE email = ?',
+        ['test@mail.example.com'],
+        expect.any(Function)
+      );
+      expect(req.userEmail).toBe('test@mail.example.com');
+      expect(next).toHaveBeenCalled();
     });
   });
 });
